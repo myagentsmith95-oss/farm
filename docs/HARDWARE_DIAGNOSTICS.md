@@ -118,8 +118,15 @@ an authority. The pairing is therefore **explicit**, taken from the experiments
 repo `hil-rig/devices/rig-*.yaml`:
 
 ```
-5C63001367 -> pci-0000:0a:00.0-usb-0:2:1.0   (/dev/video0)
-5C63002523 -> pci-0000:00:1d.0-usb-0:1.3.1.1:1.0  (/dev/video4)
+5C63001367 -> pci-0000:00:1d.0-usb-0:1.3.1.1:1.0  (/dev/video4)
+5C63002523 -> pci-0000:0a:00.0-usb-0:1:1.0        (/dev/video0)
+
+These were re-verified on 1 December 2026 after the rig was re-cabled. The previous
+map had the boards swapped and an obsolete port path. The verification used a
+**causal** test, not a static frame diff: a long swipe was injected from one board
+while both cards were captured; the card that changed (61.1 or 67.45 mean grey
+difference, ~0 on the other card) showed the app drawer. Re-run this test whenever
+cables move. `/dev/videoN` numbers are never identities and can swap again.
 ```
 
 These are the tool defaults. `--map SERIAL=CARD_KEY` overrides them when the
@@ -254,10 +261,9 @@ unexpected BOOT. A deliberate reset on `5C63001367` produced
 `BOOT touch-fw-3 reset=POWERON`.
 
 **Physical key effects are not yet confirmed.** `DONE` means the HID report was sent,
-not that the phone acted. After the hardware re-cabling, board `5C63001367` was observed
-driving the phone on `/dev/video4` (not `/dev/video0` as in `DEFAULT_MAP`), and tap
-coordinates no longer land reliably. Re-establish the board↔phone↔card pairing and
-calibrate a known UI state before signing off the §15 key/text checks.
+not that the phone acted. The board↔phone↔card pairing is now re-verified (section
+above); what remains is coordinate calibration against a named landmark before the
+§15 key/text checks can be signed off.
 
 ## Next after `RESULT: OK`
 
