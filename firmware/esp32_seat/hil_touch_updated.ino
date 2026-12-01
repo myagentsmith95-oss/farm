@@ -5,20 +5,26 @@
 //
 // Serial protocol (115200 baud, one command per line, ending with "\n"):
 //   PING                              -> READY
+//   VERSION                           -> OK <fw> <protocol>   identity at handshake
 //   RES <w> <h>                       -> OK     coordinate space used by TAP/SWIPE.
 //                                               "RES 32767 32767" = raw touch units (identity mapping)
 //   TAP <x> <y> [hold_ms]             -> DONE | ERR <reason>     (hold default 200, 20..5000)
 //   SWIPE <x1> <y1> <x2> <y2> <ms>    -> DONE | ERR <reason>     (ms 16..10000)
 // Other lines:
-//   BOOT <name>   printed once every time the chip (re)starts - an unexpected BOOT means a reset
-//   # ...         log lines, ignore them
+//   BOOT <name> reset=<reason>  printed once every restart; the reason comes from
+//                               rtc_get_reset_reason(0) so a crash, a brownout and a
+//                               deliberate recovery can be told apart. An unexpected
+//                               BOOT during a session still means a reset.
+//   # ...                       log lines, ignore them
 
 #include "USB.h"
 #include "USBHID.h"
+#include "esp32s3/rom/rtc.h"
 #include <string.h>
 #include <stdio.h>
 
-#define FW_NAME     "touch-fw-2"
+#define FW_NAME     "touch-fw-3"
+#define PROTO_NAME  "serial_v1"
 #define MAX_FINGERS 2
 #define RID_TOUCH   0x02
 #define RID_MAXCNT  0x03
@@ -160,12 +166,41 @@ bool inRange(int x, int y) {
   return x >= 0 && y >= 0 && x <= (int)screenW && y <= (int)screenH;
 }
 
+// Compact tokens for rtc_get_reset_reason(0); the full list is in the vendor
+// example libraries/ESP32/examples/ResetReason. Keeping them short makes the
+// BOOT line easy to parse in host logs.
+static const char* resetReasonToken(int reason) {
+  switch (reason) {
+    case 1:  return "POWERON";        // Vbat power-on reset
+    case 3:  return "SW";             // software reset, digital core
+    case 4:  return "OWDT";           // legacy watchdog
+    case 5:  return "DEEPSLEEP";
+    case 6:  return "SDIO";
+    case 7:  return "TG0WDT";
+    case 8:  return "TG1WDT";
+    case 9:  return "RTCWDT";
+    case 10: return "INTRUSION";
+    case 11: return "TGWDT_CPU";
+    case 12: return "SW_CPU";         // software reset, CPU core (upload/recovery)
+    case 13: return "RTCWDT_CPU";
+    case 14: return "EXT_CPU";
+    case 15: return "BROWNOUT";       // VDD unstable
+    case 16: return "RTCWDT_RTC";
+    default: return "UNKNOWN";
+  }
+}
+
 void processCommand(const char* c) {
   Serial0.printf("# RECV: %s\n", c);
 
   // Handshake: laptop sends PING, we answer READY
   if (strcmp(c, "PING") == 0) {
     Serial0.println("READY");
+    return;
+  }
+
+  if (strcmp(c, "VERSION") == 0) {
+    Serial0.printf("OK %s %s\n", FW_NAME, PROTO_NAME);
     return;
   }
 
@@ -209,7 +244,7 @@ void processCommand(const char* c) {
 
 void setup() {
   Serial0.begin(115200);
-  Serial0.printf("BOOT %s\n", FW_NAME);   // the laptop treats an unexpected BOOT as a reset
+  Serial0.printf("BOOT %s reset=%s\n", FW_NAME, resetReasonToken(rtc_get_reset_reason(0)));
   touch.begin();
   USB.productName("Test Touch");
   USB.begin();

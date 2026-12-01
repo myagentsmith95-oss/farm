@@ -224,12 +224,15 @@ and is the board's by-id symlink. Uploads and verifications are sequential, one
 board at a time. Each run appends a JSONL record with the binary SHA-256, board
 serial, by-id port and per-board result — the first durable log of a flash event.
 
-**No board has been flashed yet.** Verification of the tool itself is
-hardware-free (12 tests); the first real flash will follow the firmware extension.
+The first real flashes happened on 1 December 2026: both seats were flashed with
+`touch-fw-3`, each reported `upload=OK verify=OK`, and a JSONL record with the binary
+SHA-256 was appended. The SHA-256 identifies the exact uploaded artifact; it changes
+between builds because ESP-IDF embeds a build digest, so it is not a source-version ID.
+Use the board's `VERSION` reply for that.
 
 ## Golden vectors against a real board
 
-The 26 protocol cases are driven against the firmware by:
+The 27 protocol cases are driven against the firmware by:
 
 ```bash
 .venv/bin/python tools/run_golden_vectors.py --serial 5C63001367 --timeout 20
@@ -243,7 +246,11 @@ changes the space, which would otherwise make the out-of-range TAP/SWIPE cases p
 for the wrong reason. An unexpected `BOOT` fails that case and all later ones.
 
 This is a protocol check, not a physical one: `DONE` still only means the HID report
-was sent. Verified **26/26** on both `5C63001367` and `5C63002523` on 22 November 2026.
+was sent. Verified **26/26** on both `5C63001367` and `5C63002523` on 22 November 2026
+with `touch-fw-2`, then **27/27** on both seats on 1 December 2026 with `touch-fw-3`.
+The extra case is `VERSION`; `boot_banner` now expects `BOOT touch-fw-3 reset=<token>`
+but passes by absence of an unexpected BOOT. A deliberate reset on `5C63001367`
+produced `BOOT touch-fw-3 reset=POWERON`.
 
 ## Next after `RESULT: OK`
 

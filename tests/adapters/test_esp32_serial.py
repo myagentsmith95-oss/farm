@@ -102,7 +102,7 @@ class ChoppedSerial(FakeEsp32Serial):
 def test_vectors_are_well_formed():
     assert VECTORS["protocol"] == "serial_v1"
     ids = [case["id"] for case in CASES]
-    assert len(ids) == len(set(ids)) == 26
+    assert len(ids) == len(set(ids)) == 27
     for case in CASES:
         assert {"id", "res", "command", "host", "board"} <= set(case)
         if case["host"] is None:
