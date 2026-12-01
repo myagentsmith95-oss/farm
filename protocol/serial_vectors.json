@@ -387,6 +387,90 @@
       "note": "97 chars exceeds MAX_LINE 96"
     },
     {
+      "id": "key_home",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "key",
+        "code": "HOME"
+      },
+      "host": "KEY HOME",
+      "board": "DONE",
+      "note": "consumer usage 0x223"
+    },
+    {
+      "id": "key_back",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "key",
+        "code": "BACK"
+      },
+      "host": "KEY BACK",
+      "board": "DONE",
+      "note": "consumer usage 0x224"
+    },
+    {
+      "id": "key_enter",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "key",
+        "code": "ENTER"
+      },
+      "host": "KEY ENTER",
+      "board": "DONE",
+      "note": "keyboard usage 0x28"
+    },
+    {
+      "id": "key_del",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "key",
+        "code": "DEL"
+      },
+      "host": "KEY DEL",
+      "board": "DONE",
+      "note": "keyboard usage 0x2A (backspace)"
+    },
+    {
+      "id": "key_app_switch",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "key",
+        "code": "APP_SWITCH"
+      },
+      "host": "KEY APP_SWITCH",
+      "board": "ERR unknown key",
+      "note": "D-7: recents is a touch macro or ADB, never a HID key"
+    },
+    {
+      "id": "text_hello",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "text",
+        "value": "hello"
+      },
+      "host": "TEXT hello",
+      "board": "DONE",
+      "note": "US keyboard layout, ASCII only"
+    },
+    {
       "id": "version",
       "res": [
         494,

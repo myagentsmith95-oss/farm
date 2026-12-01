@@ -26,8 +26,10 @@
 #define FW_NAME     "touch-fw-3"
 #define PROTO_NAME  "serial_v1"
 #define MAX_FINGERS 2
+#define RID_KEY     0x01
 #define RID_TOUCH   0x02
 #define RID_MAXCNT  0x03
+#define RID_CONSUMER 0x04
 #define COORD_MAX   32767
 #define MAX_LINE    96
 
@@ -58,6 +60,24 @@ static const uint8_t desc[] = {
   0x09, 0x54, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x02,
   0x85, RID_MAXCNT,
   0x09, 0x55, 0x25, MAX_FINGERS, 0x75, 0x08, 0x95, 0x01, 0xB1, 0x02,
+  0xC0,
+
+  // Keyboard: report ID 1, 8 bytes. ENTER = 0x28, DEL = 0x2A, ASCII text.
+  0x05, 0x01, 0x09, 0x06, 0xA1, 0x01,
+  0x85, RID_KEY,
+  0x05, 0x07,
+  0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01,
+  0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
+  0x75, 0x08, 0x95, 0x01, 0x81, 0x03,
+  0x19, 0x00, 0x29, 0x65, 0x75, 0x08, 0x95, 0x06, 0x81, 0x00,
+  0xC0,
+
+  // Consumer control: report ID 4, one 16-bit usage. HOME = 0x223, BACK = 0x224.
+  0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01,
+  0x85, RID_CONSUMER,
+  0x15, 0x00, 0x26, 0xFF, 0x03,
+  0x19, 0x01, 0x2A, 0xFF, 0x03,
+  0x75, 0x10, 0x95, 0x01, 0x81, 0x00,
   0xC0
 };
 
@@ -92,6 +112,44 @@ public:
 
 TouchDevice touch;
 touch_report_t report;
+
+// --- Composite HID: keyboard and consumer control -------------------------
+// Each key press is sent as (down, delay, up) so Android sees a full tap.
+
+bool sendKey(uint8_t code, uint8_t modifier = 0) {
+  uint8_t down[8] = {modifier, 0, code, 0, 0, 0, 0, 0};
+  bool ok = touch.hid.SendReport(RID_KEY, down, sizeof(down));
+  delay(20);
+  uint8_t up[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+  ok = touch.hid.SendReport(RID_KEY, up, sizeof(up)) && ok;
+  delay(12);
+  return ok;
+}
+
+bool sendConsumer(uint16_t usage) {
+  uint8_t down[2] = {(uint8_t)(usage & 0xFF), (uint8_t)(usage >> 8)};
+  bool ok = touch.hid.SendReport(RID_CONSUMER, down, sizeof(down));
+  delay(20);
+  uint8_t up[2] = {0, 0};
+  ok = touch.hid.SendReport(RID_CONSUMER, up, sizeof(up)) && ok;
+  delay(12);
+  return ok;
+}
+
+// US-layout ASCII mapped to keyboard HID usage codes. Returns 0 for unsupported.
+uint8_t asciiKey(char c, uint8_t* modifier) {
+  *modifier = 0;
+  if (c >= 'a' && c <= 'z') return 0x04 + (c - 'a');
+  if (c >= 'A' && c <= 'Z') { *modifier = 0x02; return 0x04 + (c - 'A'); }
+  if (c >= '1' && c <= '9') return 0x1E + (c - '1');
+  if (c == '0') return 0x27;
+  if (c == ' ') return 0x2C;
+  if (c == '-') return 0x2D;
+  if (c == '=') return 0x2E;
+  if (c == ',') return 0x36;
+  if (c == '.') return 0x37;
+  return 0;
+}
 
 // Send the current report. A send can fail when the USB endpoint is busy, so retry
 // a few times. Returns true if the report went out.
@@ -201,6 +259,31 @@ void processCommand(const char* c) {
 
   if (strcmp(c, "VERSION") == 0) {
     Serial0.printf("OK %s %s\n", FW_NAME, PROTO_NAME);
+    return;
+  }
+
+  char keyName[16];
+  if (sscanf(c, "KEY %15s", keyName) == 1) {
+    bool ok;
+    if (strcmp(keyName, "HOME") == 0)      ok = sendConsumer(0x223);
+    else if (strcmp(keyName, "BACK") == 0) ok = sendConsumer(0x224);
+    else if (strcmp(keyName, "ENTER") == 0) ok = sendKey(0x28);
+    else if (strcmp(keyName, "DEL") == 0)  ok = sendKey(0x2A);
+    else { Serial0.println("ERR unknown key"); return; }
+    Serial0.println(ok ? "DONE" : "ERR usb send failed");
+    return;
+  }
+
+  char text[96];
+  if (sscanf(c, "TEXT %95s", text) == 1) {
+    bool ok = true;
+    for (char* p = text; *p; p++) {
+      uint8_t modifier = 0;
+      uint8_t code = asciiKey(*p, &modifier);
+      if (code == 0) { Serial0.println("ERR bad text"); return; }
+      if (!sendKey(code, modifier)) ok = false;
+    }
+    Serial0.println(ok ? "DONE" : "ERR usb send failed");
     return;
   }
 

@@ -232,7 +232,7 @@ Use the board's `VERSION` reply for that.
 
 ## Golden vectors against a real board
 
-The 27 protocol cases are driven against the firmware by:
+The 33 protocol cases are driven against the firmware by:
 
 ```bash
 .venv/bin/python tools/run_golden_vectors.py --serial 5C63001367 --timeout 20
@@ -248,9 +248,16 @@ for the wrong reason. An unexpected `BOOT` fails that case and all later ones.
 This is a protocol check, not a physical one: `DONE` still only means the HID report
 was sent. Verified **26/26** on both `5C63001367` and `5C63002523` on 22 November 2026
 with `touch-fw-2`, then **27/27** on both seats on 1 December 2026 with `touch-fw-3`.
-The extra case is `VERSION`; `boot_banner` now expects `BOOT touch-fw-3 reset=<token>`
-but passes by absence of an unexpected BOOT. A deliberate reset on `5C63001367`
-produced `BOOT touch-fw-3 reset=POWERON`.
+The extra cases are `VERSION`, `KEY HOME/BACK/ENTER/DEL/APP_SWITCH` and `TEXT hello`;
+`boot_banner` now expects `BOOT touch-fw-3 reset=<token>` but passes by absence of an
+unexpected BOOT. A deliberate reset on `5C63001367` produced
+`BOOT touch-fw-3 reset=POWERON`.
+
+**Physical key effects are not yet confirmed.** `DONE` means the HID report was sent,
+not that the phone acted. After the hardware re-cabling, board `5C63001367` was observed
+driving the phone on `/dev/video4` (not `/dev/video0` as in `DEFAULT_MAP`), and tap
+coordinates no longer land reliably. Re-establish the board↔phone↔card pairing and
+calibrate a known UI state before signing off the §15 key/text checks.
 
 ## Next after `RESULT: OK`
 

@@ -24,6 +24,8 @@ encoder and on the firmware. Hardware facts come from `docs/ARCHITECTURE.md` §�
 | `RES <w> <h>` | `OK` / `ERR bad resolution` | Declare the coordinate space, 1..65535 per axis. |
 | `TAP <x> <y> [hold]` | `DONE` / `ERR ...` | hold defaults to 200 ms, valid 20..5000. |
 | `SWIPE <x1> <y1> <x2> <y2> <ms>` | `DONE` / `ERR ...` | `ms` valid 16..10000. Straight line only. |
+| `KEY <NAME>` | `DONE` / `ERR unknown key` | HOME/BACK = consumer 0x223/0x224; ENTER/DEL = keyboard 0x28/0x2A. APP_SWITCH is not a HID key (D-7). |
+| `TEXT <ascii>` | `DONE` / `ERR bad text` | US-layout keyboard, ASCII only; unsupported characters are rejected. |
 
 Board-initiated lines:
 
@@ -74,7 +76,7 @@ Implemented as `open_esp32_no_reset()` in `farm.adapters.esp32_serial`.
 
 ## 6. Golden vectors and the Python side
 
-`serial_vectors.json` carries 27 cases: handshake, firmware/protocol `VERSION`, `RES`
+`serial_vectors.json` carries 33 cases: handshake, firmware/protocol `VERSION`, `KEY`, `TEXT`, `RES`
 boundaries, TAP/SWIPE boundary coordinates and min/max durations, invalid inputs, the
 unknown-command and line-too-long errors, and the boot banner. Each case has a structured `command`, the exact `host` line,
 and the expected `board` reply, so the encoder and the firmware can be checked against
@@ -88,13 +90,14 @@ The adapter also runs the reusable `InputBackendContract` suite.
 
 The third leg — the real firmware — is checked by `tools/run_golden_vectors.py`. It
 opens a board without resetting it (`open_esp32_no_reset`), handshakes with PING, and
-sends all 27 vector lines, comparing each reply verbatim. Before a case it re-declares
+sends all 33 vector lines, comparing each reply verbatim. Before a case it re-declares
 `RES` whenever the required coordinate space differs from the current one; this is
 essential after `RES 65535 65535` succeeds, or the out-of-range TAP/SWIPE cases would
 pass for the wrong reason. A `BOOT` banner during the run fails that case and every
 case after it. Run: `.venv/bin/python tools/run_golden_vectors.py --serial 5C63001367`.
 Verified 26/26 on both seats on 22 November 2026 with `touch-fw-2`, and 27/27 on both
-seats on 1 December 2026 after flashing `touch-fw-3`. The `boot_banner` vector's reset
+seats on 1 December 2026 after flashing `touch-fw-3`, then 33/33 on both after the
+composite-key extension. The `boot_banner` vector's reset
 token varies, so that case passes by observing **no** unexpected BOOT, not by matching
 the string verbatim.
 
