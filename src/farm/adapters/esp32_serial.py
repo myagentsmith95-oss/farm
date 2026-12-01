@@ -10,7 +10,7 @@ import time
 from collections.abc import Mapping
 from typing import Any, Protocol, cast, runtime_checkable
 
-from farm.contracts.actions import Swipe, Tap
+from farm.contracts.actions import Key, Swipe, Tap, Text
 from farm.contracts.errors import InputError, UnsupportedAction
 from farm.contracts.models import InputMode
 
@@ -19,6 +19,16 @@ _MIN_SWIPE_MS = 16
 _MAX_SWIPE_MS = 10000
 _PING_INTERVAL_S = 0.5
 _POLL_S = 0.002
+_KEY_CODES = frozenset({"HOME", "BACK", "ENTER", "DEL"})
+
+
+def _supported_action(action: object) -> bool:
+    """Key/Text need composite firmware; APP_SWITCH stays a touch macro (D-7)."""
+    if isinstance(action, (Tap, Swipe, Text)):
+        return True
+    if isinstance(action, Key):
+        return str(action.code) in _KEY_CODES
+    return False
 
 
 @runtime_checkable
@@ -50,6 +60,10 @@ def encode_command(command: Mapping[str, Any]) -> str:
             str(int(command[key]))
             for key in ("x1", "y1", "x2", "y2", "ms")
         )
+    if name == "key":
+        return f"KEY {command['code']}"
+    if name == "text":
+        return f"TEXT {command['value']}"
     if name == "raw":
         return str(command["line"])
     if name == "boot":
@@ -107,7 +121,7 @@ class Esp32SerialBackend:
         self._line_buffer = b""
 
     def supports(self, action: object) -> bool:
-        return not self.closed and isinstance(action, (Tap, Swipe))
+        return not self.closed and _supported_action(action)
 
     def perform(self, action: object) -> None:
         """Inject an action and block until the firmware answers DONE."""
@@ -116,7 +130,7 @@ class Esp32SerialBackend:
         if self.needs_rehandshake:
             raise InputError("board rehandshake required before another action")
         if not self.supports(action):
-            raise UnsupportedAction("HID digitizer supports Tap and Swipe only")
+            raise UnsupportedAction("action not supported by this HID backend")
         extra_s = 0.0
         if isinstance(action, Tap):
             command: dict[str, Any] = {
@@ -140,8 +154,14 @@ class Esp32SerialBackend:
                 "y2": _to_pixels(action.y2, self.height),
                 "ms": action.duration_ms,
             }
+        elif isinstance(action, Key):
+            command = {"name": "key", "code": str(action.code)}
+        elif isinstance(action, Text):
+            if not action.value.isascii():
+                raise ValueError("TEXT is ASCII only on the HID keyboard")
+            command = {"name": "text", "value": action.value}
         else:
-            raise UnsupportedAction("HID digitizer supports Tap and Swipe only")
+            raise UnsupportedAction("action not supported by this HID backend")
         self._send_and_expect(encode_command(command), "DONE", extra_s=extra_s)
 
     def handshake(self) -> None:

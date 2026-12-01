@@ -49,7 +49,12 @@ class ResponsiveSerial(FakeEsp32Serial):
                 self.feed("READY")
         elif data.startswith(b"RES "):
             self.feed("OK")
-        elif data.startswith(b"TAP") or data.startswith(b"SWIPE"):
+        elif (
+            data.startswith(b"TAP")
+            or data.startswith(b"SWIPE")
+            or data.startswith(b"KEY ")
+            or data.startswith(b"TEXT ")
+        ):
             self.feed("DONE")
         return result
 
@@ -102,7 +107,7 @@ class ChoppedSerial(FakeEsp32Serial):
 def test_vectors_are_well_formed():
     assert VECTORS["protocol"] == "serial_v1"
     ids = [case["id"] for case in CASES]
-    assert len(ids) == len(set(ids)) == 27
+    assert len(ids) == len(set(ids)) == 33
     for case in CASES:
         assert {"id", "res", "command", "host", "board"} <= set(case)
         if case["host"] is None:
@@ -170,19 +175,35 @@ def test_swipe_below_firmware_minimum_is_rejected_before_sending():
     assert serial.sent == []
 
 
-def test_only_tap_and_swipe_are_supported():
+def test_supports_covers_keys_and_text_except_app_switch():
     _, backend = make_backend()
     assert backend.supports(Tap(x=0.5, y=0.5)) is True
     assert backend.supports(Swipe(x1=0, y1=0, x2=1, y2=1, duration_ms=250)) is True
-    assert backend.supports(Key(code="HOME")) is False
-    assert backend.supports(Text(value="hi")) is False
+    for code in ("HOME", "BACK", "ENTER", "DEL"):
+        assert backend.supports(Key(code=code)) is True
+    assert backend.supports(Key(code="APP_SWITCH")) is False
+    assert backend.supports(Text(value="hi")) is True
 
 
 def test_unsupported_action_raises_without_sending():
     serial, backend = make_backend()
     with pytest.raises(UnsupportedAction):
-        backend.perform(Key(code="HOME"))
+        backend.perform(Key(code="APP_SWITCH"))
     assert serial.sent == []
+
+
+def test_perform_key_sends_exact_key_line():
+    serial, backend = make_backend()
+    serial.feed("DONE")
+    backend.perform(Key(code="HOME"))
+    assert serial.sent == [b"KEY HOME\n"]
+
+
+def test_perform_text_sends_exact_text_line():
+    serial, backend = make_backend()
+    serial.feed("DONE")
+    backend.perform(Text(value="hello"))
+    assert serial.sent == [b"TEXT hello\n"]
 
 
 def test_error_reply_becomes_input_error():

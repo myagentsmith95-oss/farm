@@ -1,4 +1,4 @@
-"""Golden-vector runner: drive the 27 host lines against firmware, no hardware."""
+"""Golden-vector runner: drive the 33 host lines against firmware, no hardware."""
 import json
 import re
 from dataclasses import dataclass
@@ -65,15 +65,15 @@ def _run(fw: SimulatedFirmware, **kwargs) -> list[CaseResult]:
     return run_vectors(fw, CASES, **opts)
 
 
-def test_load_vectors_has_27_cases():
+def test_load_vectors_has_33_cases():
     vectors = load_vectors(VECTORS_PATH)
     assert vectors["protocol"] == "serial_v1"
-    assert len(vectors["cases"]) == 27
+    assert len(vectors["cases"]) == 33
 
 
 def test_all_cases_pass_against_simulated_firmware():
     results = _run(SimulatedFirmware(CASES, cold_boot=True))
-    assert len(results) == 27
+    assert len(results) == 33
     assert all(r.ok for r in results), [r for r in results if not r.ok]
     assert results[-1].id == "boot_banner"
     assert results[-1].actual == "no unexpected BOOT"
