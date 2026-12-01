@@ -1,8 +1,8 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.38
-**Supersedes:** ADF-DEC-V1.37 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
-**Revision date:** November 22, 2026
+**Document:** DOC ADF-DEC-V1.39
+**Supersedes:** ADF-DEC-V1.38 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Revision date:** December 1, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
 ---
@@ -75,6 +75,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C60 | Correction to C58/C59: viewing the actual frames showed the evidence sequence is **home screen → app drawer → home screen**, not notification-shade open/close. The notification shade needs a top-edge swipe (y≈30→900) and was a separate live test. A large mean-grey diff only proves *something* changed; it does not identify the UI element. Code comments, runbook, memo and saved vocabulary corrected accordingly. | ch. 8, C58/C59 | settled |
 | C61 | Milestone tag `w2-pipeline-ready` records the verified state of the test stand: serial v1 adapter, coldplug-safe discovery, full diagnostics and evidence tooling, 495 green tests and a clean audit. `docs/HARDWARE_DIAGNOSTICS.md` documents the rollback commands (`git checkout w2-pipeline-ready`, then `git switch -c ...`). | ch. 4A, ch. 8 | settled |
 | C62 | Golden-vector runner added at `tools/run_golden_vectors.py` with 11 hardware-free tests. It opens a board without reset, handshakes with PING, re-declares RES whenever the case's coordinate space differs (needed after `RES 65535 65535`), compares all 26 replies verbatim, and treats an unexpected BOOT as a failed run. Live: **26/26 passed** on both `5C63001367` and `5C63002523`. This closes the protocol-contract leg of O8; the firmware extension and §15 checklist remain. | ch. 4A, §15, O8 | settled |
+| C63 | Flashing toolchain ready: `arduino-cli` 1.6.0 (user-local), esp32 core 3.3.12, FQBN `esp32:esp32:esp32s3`; the unmodified firmware compiles clean (392078 B flash / 54832 B SRAM). Added `tools/flash_firmware.py` (12 tests) with `firmware/esp32_seat/hil_touch_updated.ino` as the repo copy of the proven base. It compiles **once**, then uploads and PING-verifies every selected board sequentially, always by by-id port; `--serial` is repeatable and `--all` selects every discovered board. A JSONL log records timestamp, board identity and binary hash per run. No board has been flashed yet. | ch. 4A, O8 | settled |
 
 **Open items carried forward**
 

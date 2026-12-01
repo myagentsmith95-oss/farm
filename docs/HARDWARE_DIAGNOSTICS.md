@@ -205,6 +205,28 @@ That produces a detached HEAD. To work from it, create a branch:
 git switch -c work-from-w2-pipeline w2-pipeline-ready
 ```
 
+## Flashing firmware (N-board)
+
+`arduino-cli` is installed user-local at `~/.local/bin/arduino-cli`, with the
+Espressif core `esp32:esp32` 3.3.12 and FQBN `esp32:esp32:esp32s3`. The firmware
+source of truth is `firmware/esp32_seat/hil_touch_updated.ino`.
+
+```bash
+# Compile once and flash every discovered board, verifying each with PING.
+.venv/bin/python tools/flash_firmware.py --all --log var/flash.jsonl
+
+# Flash only named seats, in the order given.
+.venv/bin/python tools/flash_firmware.py --serial 5C63001367 --serial 5C63002523
+```
+
+The tool never uses a `/dev/ttyACM` number: each port comes from `enumerate_esp32()`
+and is the board's by-id symlink. Uploads and verifications are sequential, one
+board at a time. Each run appends a JSONL record with the binary SHA-256, board
+serial, by-id port and per-board result — the first durable log of a flash event.
+
+**No board has been flashed yet.** Verification of the tool itself is
+hardware-free (12 tests); the first real flash will follow the firmware extension.
+
 ## Golden vectors against a real board
 
 The 26 protocol cases are driven against the firmware by:
