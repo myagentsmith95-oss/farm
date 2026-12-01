@@ -22,8 +22,12 @@ from farm.contracts.frame import Frame
 
 # From the experiments repo hil-rig/devices/rig-*.yaml (the proven wiring).
 DEFAULT_MAP = {
-    "5C63001367": "pci-0000:0a:00.0-usb-0:2:1.0",
-    "5C63002523": "pci-0000:00:1d.0-usb-0:1.3.1.1:1.0",
+    # Verified 2026-12-01 by injecting a swipe from one board at a time and
+    # observing which phone reacted (61.1 / 67.45 mean grey diff vs ~0 on the
+    # other card). Both frames showed the app drawer. The previous map had
+    # these boards swapped and an obsolete port path.
+    "5C63001367": "pci-0000:00:1d.0-usb-0:1.3.1.1:1.0",
+    "5C63002523": "pci-0000:0a:00.0-usb-0:1:1.0",
 }
 
 STAGES = {
