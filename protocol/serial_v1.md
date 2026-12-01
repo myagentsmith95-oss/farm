@@ -20,13 +20,17 @@ encoder and on the firmware. Hardware facts come from `docs/ARCHITECTURE.md` §�
 | Host → board | Board → host | Meaning |
 |---|---|---|
 | `PING` | `READY` | Handshake. Repeat until READY; also covers a board still booting. |
+| `VERSION` | `OK <fw> <protocol>` | Identity at handshake, e.g. `OK touch-fw-3 serial_v1`. |
 | `RES <w> <h>` | `OK` / `ERR bad resolution` | Declare the coordinate space, 1..65535 per axis. |
 | `TAP <x> <y> [hold]` | `DONE` / `ERR ...` | hold defaults to 200 ms, valid 20..5000. |
 | `SWIPE <x1> <y1> <x2> <y2> <ms>` | `DONE` / `ERR ...` | `ms` valid 16..10000. Straight line only. |
 
 Board-initiated lines:
 
-- `BOOT <name>` on **every** restart. An unexpected `BOOT` during a session means the
+- `BOOT <name> reset=<token>` on **every** restart. `touch-fw-3` reads
+  `rtc_get_reset_reason(0)` and emits a compact token (`POWERON`, `SW_CPU`,
+  `BROWNOUT`, watchdog variants, `UNKNOWN`), so a crash, a brownout and a deliberate
+  recovery can be told apart. An unexpected `BOOT` during a session still means the
   board reset: re-handshake, re-send `RES`, and surface a health event. The host does
   **not** see a udev event — the serial bridge stays attached (architecture §3.2).
 
@@ -70,9 +74,9 @@ Implemented as `open_esp32_no_reset()` in `farm.adapters.esp32_serial`.
 
 ## 6. Golden vectors and the Python side
 
-`serial_vectors.json` carries 26 cases: handshake, `RES` boundaries, TAP/SWIPE boundary
-coordinates and min/max durations, invalid inputs, the unknown-command and line-too-long
-errors, and the boot banner. Each case has a structured `command`, the exact `host` line,
+`serial_vectors.json` carries 27 cases: handshake, firmware/protocol `VERSION`, `RES`
+boundaries, TAP/SWIPE boundary coordinates and min/max durations, invalid inputs, the
+unknown-command and line-too-long errors, and the boot banner. Each case has a structured `command`, the exact `host` line,
 and the expected `board` reply, so the encoder and the firmware can be checked against
 the same data.
 
@@ -84,12 +88,15 @@ The adapter also runs the reusable `InputBackendContract` suite.
 
 The third leg — the real firmware — is checked by `tools/run_golden_vectors.py`. It
 opens a board without resetting it (`open_esp32_no_reset`), handshakes with PING, and
-sends all 26 vector lines, comparing each reply verbatim. Before a case it re-declares
+sends all 27 vector lines, comparing each reply verbatim. Before a case it re-declares
 `RES` whenever the required coordinate space differs from the current one; this is
 essential after `RES 65535 65535` succeeds, or the out-of-range TAP/SWIPE cases would
 pass for the wrong reason. A `BOOT` banner during the run fails that case and every
 case after it. Run: `.venv/bin/python tools/run_golden_vectors.py --serial 5C63001367`.
-Verified 26/26 on both seats on 22 November 2026.
+Verified 26/26 on both seats on 22 November 2026 with `touch-fw-2`, and 27/27 on both
+seats on 1 December 2026 after flashing `touch-fw-3`. The `boot_banner` vector's reset
+token varies, so that case passes by observing **no** unexpected BOOT, not by matching
+the string verbatim.
 
 Host-side hardening (all covered by tests):
 

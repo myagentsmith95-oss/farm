@@ -1,5 +1,6 @@
-"""Golden-vector runner: drive the 26 host lines against firmware, no hardware."""
+"""Golden-vector runner: drive the 27 host lines against firmware, no hardware."""
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -64,15 +65,15 @@ def _run(fw: SimulatedFirmware, **kwargs) -> list[CaseResult]:
     return run_vectors(fw, CASES, **opts)
 
 
-def test_load_vectors_has_26_cases():
+def test_load_vectors_has_27_cases():
     vectors = load_vectors(VECTORS_PATH)
     assert vectors["protocol"] == "serial_v1"
-    assert len(vectors["cases"]) == 26
+    assert len(vectors["cases"]) == 27
 
 
 def test_all_cases_pass_against_simulated_firmware():
     results = _run(SimulatedFirmware(CASES, cold_boot=True))
-    assert len(results) == 26
+    assert len(results) == 27
     assert all(r.ok for r in results), [r for r in results if not r.ok]
     assert results[-1].id == "boot_banner"
     assert results[-1].actual == "no unexpected BOOT"
@@ -149,3 +150,25 @@ def test_resolve_board_accepts_dataclass_devices_from_udev():
 def test_resolve_board_rejects_unknown_serial():
     with pytest.raises(ValueError, match="no ESP32 board"):
         resolve_board(BOARDS, "not-a-board")
+
+
+FIRMWARE = (
+    Path(__file__).resolve().parents[2] / "firmware" / "esp32_seat" / "hil_touch_updated.ino"
+)
+
+
+def _firmware_define(name: str) -> str:
+    match = re.search(rf'#define\s+{name}\s+"([^"]+)"', FIRMWARE.read_text(encoding="utf-8"))
+    assert match is not None, f"{name} not defined in firmware"
+    return match.group(1)
+
+
+def test_boot_banner_vector_matches_firmware_name():
+    banner = next(c for c in CASES if c["id"] == "boot_banner")["board"]
+    assert banner.startswith(f"BOOT {_firmware_define('FW_NAME')} reset=")
+
+
+def test_version_vector_matches_firmware_defines():
+    version = next(c for c in CASES if c["id"] == "version")
+    assert version["host"] == "VERSION"
+    assert version["board"] == f"OK {_firmware_define('FW_NAME')} {_firmware_define('PROTO_NAME')}"

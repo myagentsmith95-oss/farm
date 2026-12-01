@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.39
-**Supersedes:** ADF-DEC-V1.38 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.40
+**Supersedes:** ADF-DEC-V1.39 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 1, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -76,6 +76,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C61 | Milestone tag `w2-pipeline-ready` records the verified state of the test stand: serial v1 adapter, coldplug-safe discovery, full diagnostics and evidence tooling, 495 green tests and a clean audit. `docs/HARDWARE_DIAGNOSTICS.md` documents the rollback commands (`git checkout w2-pipeline-ready`, then `git switch -c ...`). | ch. 4A, ch. 8 | settled |
 | C62 | Golden-vector runner added at `tools/run_golden_vectors.py` with 11 hardware-free tests. It opens a board without reset, handshakes with PING, re-declares RES whenever the case's coordinate space differs (needed after `RES 65535 65535`), compares all 26 replies verbatim, and treats an unexpected BOOT as a failed run. Live: **26/26 passed** on both `5C63001367` and `5C63002523`. This closes the protocol-contract leg of O8; the firmware extension and §15 checklist remain. | ch. 4A, §15, O8 | settled |
 | C63 | Flashing toolchain ready: `arduino-cli` 1.6.0 (user-local), esp32 core 3.3.12, FQBN `esp32:esp32:esp32s3`; the unmodified firmware compiles clean (392078 B flash / 54832 B SRAM). Added `tools/flash_firmware.py` (12 tests) with `firmware/esp32_seat/hil_touch_updated.ino` as the repo copy of the proven base. It compiles **once**, then uploads and PING-verifies every selected board sequentially, always by by-id port; `--serial` is repeatable and `--all` selects every discovered board. A JSONL log records timestamp, board identity and binary hash per run. No board has been flashed yet. | ch. 4A, O8 | settled |
+| C64 | Firmware identity landed: `FW_NAME` is `touch-fw-3`, `PROTO_NAME` is `serial_v1`, and `BOOT <name> reset=<token>` now uses `rtc_get_reset_reason(0)` (`esp32s3/rom/rtc.h`) so a crash, brownout or deliberate recovery can be told apart. New `VERSION` command returns `OK touch-fw-3 serial_v1`, settling the version part of O6. Vectors grew to 27 (`version` added; `boot_banner` updated) with two drift-guard tests tying vector values to the `.ino` defines. **First real flashes:** both seats flashed sequentially with `tools/flash_firmware.py`, each `upload=OK verify=OK`, then **27/27 vectors passed on both**. A deliberate reset on `5C63001367` produced `BOOT touch-fw-3 reset=POWERON`. Binary SHA-256 differs between separate builds because ESP-IDF embeds a build digest — it identifies the exact artifact, not the source version. | ch. 4A, O6/O8 | settled |
 
 **Open items carried forward**
 
@@ -86,9 +87,9 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | O3 | The feature-by-feature mapping behind the 55 / 10 / 35 split (which of the 20 features sit in which bucket) is not listed. | open |
 | O4 | ADB-only seats: measure screencap latency in W3 and decide whether those seats get a looser budget or a lower cycle rate. | open, W3 |
 | O5 | Share of ADB-only seats among the fifty, and whether they ever also get an ESP32 and capture card as a fallback. | open |
-| O6 | Firmware/protocol versions at handshake are not recorded, and ADB screencap (C9) stays proposed until W3. Seat resolution and the profile store landed with C20. | open (W3/W5 follow-up) |
+| O6 | Firmware/protocol versions at handshake are now reported by `VERSION` (C64); ADB screencap (C9) stays proposed until W3. Seat resolution and the profile store landed with C20. | open (ADB part only, W3) |
 | O7 | The dual-client test uses synthetic labelled frames; replace with recorded footage from target phones before the W5 probe (R9). | open, before W5 |
-| O8 | Task 13: composite keyboard + consumer firmware, heartbeat/STOP/dedup, version banner, and the architecture §15 no-ADB acceptance checklist. Golden vectors are **done** (C62, 26/26 on both boards); the remaining items still need a flashing-toolchain decision. Owner TBD, W2. | open, W2 |
+| O8 | Task 13: composite keyboard + consumer firmware, heartbeat/STOP/dedup, PATH, and the architecture §15 no-ADB acceptance checklist. Done: golden vectors (27/27 on both boards), flashing toolchain + N-board flash tool, version/reset-reason banner (C62/C63/C64). Remaining: composite keys, heartbeat/STOP/dedup, PATH, then the §15 checklist. Owner TBD, W2. | open, W2 |
 | O9 | No LICENSE file is committed by owner decision (22 November 2026). The farm and experiments repositories remain unlicensed until a choice is made; this is a known gap, not an oversight. | open, owner: user |
 | O10 | N5: document that `Frame.captured_ns` is host arrival time; measure content-to-input latency for ADB screencap (ties O4/R10). | open, W3 |
 | O11 | N6: lease-proxy locality note on the `LeaseManager` seam and a `worker_ipc.md` spec under C7 before the runner. | open, W4 |
