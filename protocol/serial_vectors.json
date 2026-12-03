@@ -443,6 +443,49 @@
       "note": "keyboard usage 0x2A (backspace)"
     },
     {
+      "id": "key_del_x5",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "key",
+        "code": "DEL",
+        "count": 5
+      },
+      "host": "KEY DEL 5",
+      "board": "DONE",
+      "note": "counted delete: 5 backspaces, one reply"
+    },
+    {
+      "id": "key_del_zero",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "raw",
+        "line": "KEY DEL 0"
+      },
+      "host": "KEY DEL 0",
+      "board": "ERR out of range",
+      "note": "count below 1 rejected"
+    },
+    {
+      "id": "key_del_too_many",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "raw",
+        "line": "KEY DEL 99"
+      },
+      "host": "KEY DEL 99",
+      "board": "ERR out of range",
+      "note": "count above 32 rejected"
+    },
+    {
       "id": "key_app_switch",
       "res": [
         494,

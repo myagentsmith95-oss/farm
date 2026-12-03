@@ -51,8 +51,16 @@ class KeyCode(StrEnum):
 
 
 class Key(_Action):
+    """One key press, or `count` repeated presses (e.g. DEL x5).
+
+    `count` is 1..32, default 1 so every existing scenario is unchanged.
+    Backends execute the repeats atomically: one serial line on ESP32, a
+    `press_key` loop in the future Maa adapter.
+    """
+
     kind: Literal["key"] = "key"
     code: KeyCode
+    count: Annotated[int, Field(ge=1, le=32)] = 1
 
 
 # The HID keyboard in touch-fw-3 uses a US layout with this exact subset.

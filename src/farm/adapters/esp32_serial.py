@@ -74,7 +74,12 @@ def _encode_unchecked(command: Mapping[str, Any]) -> str:
             for key in ("x1", "y1", "x2", "y2", "ms")
         )
     if name == "key":
-        return f"KEY {command['code']}"
+        count = int(command.get("count", 1))
+        if not 1 <= count <= 32:
+            raise ValueError(f"KEY count must be 1..32, got {count}")
+        if count == 1:
+            return f"KEY {command['code']}"
+        return f"KEY {command['code']} {count}"
     if name == "text":
         return f"TEXT {command['value']}"
     if name == "raw":
@@ -181,7 +186,7 @@ class Esp32SerialBackend:
                 "ms": action.duration_ms,
             }
         elif isinstance(action, Key):
-            command = {"name": "key", "code": str(action.code)}
+            command = {"name": "key", "code": str(action.code), "count": action.count}
         elif isinstance(action, Text):
             if "\n" in action.value or "\r" in action.value:
                 raise ValueError("protocol line must not contain CR/LF")

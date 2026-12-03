@@ -272,14 +272,30 @@ void processCommand(const char* c) {
     return;
   }
 
+  // KEY <NAME> [count]: count defaults to 1, valid 1..32. One line, one
+  // reply; the repeats execute atomically on the board. A non-integer second
+  // field fails the %d conversion, so trailing garbage cannot smuggle a count.
   char keyName[16];
-  if (sscanf(c, "KEY %15s", keyName) == 1) {
-    bool ok;
-    if (strcmp(keyName, "HOME") == 0)      ok = sendConsumer(0x223);
-    else if (strcmp(keyName, "BACK") == 0) ok = sendConsumer(0x224);
-    else if (strcmp(keyName, "ENTER") == 0) ok = sendKeySpecial(KEY_RETURN);
-    else if (strcmp(keyName, "DEL") == 0)  ok = sendKeySpecial(KEY_BACKSPACE);
-    else { Serial0.println("ERR unknown key"); return; }
+  int keyCount = 1;
+  int keyFields = (strncmp(c, "KEY ", 4) == 0)
+      ? sscanf(c + 4, "%15s %d", keyName, &keyCount)
+      : 0;
+  if (keyFields >= 1) {
+    bool hasCount = (keyFields == 2);
+    if (hasCount && (keyCount < 1 || keyCount > 32)) {
+      Serial0.println("ERR out of range");
+      return;
+    }
+    bool ok = true;
+    if (strcmp(keyName, "HOME") == 0) {
+      for (int i = 0; i < keyCount && ok; i++) ok = sendConsumer(0x223);
+    } else if (strcmp(keyName, "BACK") == 0) {
+      for (int i = 0; i < keyCount && ok; i++) ok = sendConsumer(0x224);
+    } else if (strcmp(keyName, "ENTER") == 0) {
+      for (int i = 0; i < keyCount && ok; i++) ok = sendKeySpecial(KEY_RETURN);
+    } else if (strcmp(keyName, "DEL") == 0) {
+      for (int i = 0; i < keyCount && ok; i++) ok = sendKeySpecial(KEY_BACKSPACE);
+    } else { Serial0.println("ERR unknown key"); return; }
     Serial0.println(ok ? "DONE" : "ERR usb send failed");
     return;
   }
