@@ -1,8 +1,8 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.48
-**Supersedes:** ADF-DEC-V1.47 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
-**Revision date:** December 1, 2026
+**Document:** DOC ADF-DEC-V1.49
+**Supersedes:** ADF-DEC-V1.48 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
 ---
@@ -85,6 +85,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C70 | Fixed review-v5 F3: `Esp32SerialBackend.handshake()` now sends `VERSION` after the first READY, parses `OK <fw> <protocol>` via `parse_version_reply`, and records `firmware_version`/`protocol_version`/`version_mismatch`. Default policy is **warn-and-record**; `strict_version=True` fails closed. Staged rollout needs warn until both seats run the same firmware. All adapter fakes answer VERSION; affected command-sequence tests updated. Verified on real hardware: `touch-fw-3 / serial_v1`, no mismatch. 548 tests green. | ch. 4A, O6, review-v5 F3 | settled |
 | C71 | Fixed the silent keyboard failure from `docs/KEYBOARD_HID_FINDINGS.md`: the hand-rolled keyboard collection (report ID 1 in the shared digitizer descriptor) enumerated and bound a layout but Android delivered no key events — first as written, then again after adding the standard LED OUTPUT block. The keyboard collection was removed from the custom descriptor and replaced with the proven Arduino `USBHIDKeyboard` class (owns report ID 1); touch (IDs 2-3) and consumer (ID 4) stay custom and `KEY HOME` still works. `KEY ENTER/DEL` use press/release, `TEXT` uses `Keyboard.write()` after `asciiKey` validation so `ERR bad text` semantics hold. Both seats reflashed, 37/37 vectors on both, and `TEXT hello world` visibly typed on both phones. | ch. 4A, §15, O8 | settled |
 | C72 | Counted key repeat: `Key` gains optional `count` (1..32, default 1) so single delete is `KEY DEL` and multi delete is one atomic `KEY DEL n`. Encoder omits the count when 1 (existing vectors unchanged); firmware parses `KEY <NAME> [count]` with `sscanf(c + 4, "%15s %d")`, rejects 0 and >32 with `ERR out of range`, and loops the press atomically. Three new vectors (`key_del_x5`, `key_del_zero`, `key_del_too_many`); 40 total. The Maa adapter will map one counted action to N `press_key(67)` calls when W6 lands. | ch. 4A, §15, O8 | settled |
+| C73 | Corrected §15/O8 status to match verified reality (review item #1): O8 now records 40/40 vectors and the physically verified items (taps land, HOME, TEXT, counted DEL on both phones); §15 checklist gains a dated verification note. BACK/ENTER report DONE without confirmed visible effect; rotations, recents macro, zero-reset soak, watchdog/STOP remain open. | §15, O8 | settled |
 
 **Open items carried forward**
 
@@ -97,7 +98,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | O5 | Share of ADB-only seats among the fifty, and whether they ever also get an ESP32 and capture card as a fallback. | open |
 | O6 | Firmware/protocol versions at handshake are now reported by `VERSION` (C64); ADB screencap (C9) stays proposed until W3. Seat resolution and the profile store landed with C20. | open (ADB part only, W3) |
 | O7 | The dual-client test uses synthetic labelled frames; replace with recorded footage from target phones before the W5 probe (R9). | open, before W5 |
-| O8 | Task 13: heartbeat/STOP/dedup, PATH and the architecture §15 no-ADB acceptance checklist. Done: golden vectors (33/33 on both boards), flashing toolchain + N-board flash tool, version/reset-reason banner, composite KEY/TEXT firmware (C62–C65). Remaining: heartbeat/STOP/dedup, PATH, and the **physical** §15 checks — key effects are not yet visually confirmed because the cabling changed the board↔card pairing and tap coordinates need re-calibration. Owner TBD, W2. | open, W2 |
+| O8 | Task 13: heartbeat/STOP/dedup, PATH and the architecture §15 no-ADB acceptance checklist. Done: golden vectors (40/40 on both boards), flashing toolchain + N-board flash tool, version/reset-reason banner, composite KEY/TEXT + counted DEL firmware (C62–C65, C68, C71–C72). Physically verified on both phones: taps land, `KEY HOME` returns home, `TEXT hello world` types visibly, `KEY DEL 6` deletes visibly. Remaining: heartbeat/STOP/dedup, PATH, and the rest of §15 — all rotations, recents touch macro, zero-reset soak, watchdog/STOP. BACK/ENTER report DONE without a confirmed visible effect. Owner TBD, W2. | open, W2 |
 | O9 | No LICENSE file is committed by owner decision (22 November 2026). The farm and experiments repositories remain unlicensed until a choice is made; this is a known gap, not an oversight. | open, owner: user |
 | O10 | N5: document that `Frame.captured_ns` is host arrival time; measure content-to-input latency for ADB screencap (ties O4/R10). | open, W3 |
 | O11 | N6: lease-proxy locality note on the `LeaseManager` seam and a `worker_ipc.md` spec under C7 before the runner. | open, W4 |
