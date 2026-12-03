@@ -2,7 +2,7 @@
 
 **Date:** 3 December 2026
 **Context:** W2 exit, §15 acceptance on the no-ADB phones.
-**Status:** investigation complete; fix not implemented.
+**Status:** fixed and verified on both seats (see §6).
 
 This document records what we tried to verify, how we tried it, what we observed,
 and our current working hypothesis. It is written so the next session can resume
@@ -98,7 +98,26 @@ but it is fragile: key positions depend on IME, locale and screen size, and it
 would test the touch path we already trust instead of the keyboard feature under
 test. It is acceptable only as a last-resort workaround, not as the fix.
 
-## 5. State at the end of the investigation
+## 6. Resolution
+
+The hand-rolled keyboard collection shared one HID descriptor with the digitizer
+and consumer control. It enumerated and even bound a layout, but Android
+delivered no key events from its reports — first with a minimal descriptor, then
+again after adding the standard LED OUTPUT block. The fix removes the keyboard
+collection from the custom descriptor entirely and instead instantiates the
+proven Arduino `USBHIDKeyboard` class, which owns report ID 1 and the LED output
+handling. Touch (report IDs 2–3) and consumer control (ID 4) stay in the custom
+`TouchDevice`; `sendConsumer` is unchanged. `KEY ENTER/DEL` now go through
+`Keyboard.press/release(KEY_RETURN/KEY_BACKSPACE)` and `TEXT` types each
+character with `Keyboard.write()` after validating against the shared
+`asciiKey` table (so `ERR bad text` semantics are preserved).
+
+Verified 3 December 2026: both seats reflashed, **37/37 golden vectors pass on
+both**, and `TEXT hello world` visibly appears — in the Google sign-in "Email or
+phone" field on one phone and in the Google search box (with suggestions) on the
+other. `KEY HOME` still works. The on-screen-keyboard toggle was left as found.
+
+## 7. State after the fix
 
 - Both seats run the same firmware from `main`; both pass 37/37 golden vectors.
 - No repository files were changed by the investigation itself.

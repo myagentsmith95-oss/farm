@@ -19,6 +19,7 @@
 
 #include "USB.h"
 #include "USBHID.h"
+#include "USBHIDKeyboard.h"
 #include "esp32s3/rom/rtc.h"
 #include <string.h>
 #include <stdio.h>
@@ -26,7 +27,8 @@
 #define FW_NAME     "touch-fw-3"
 #define PROTO_NAME  "serial_v1"
 #define MAX_FINGERS 2
-#define RID_KEY     0x01
+// NOTE: report ID 1 belongs to the standard USBHIDKeyboard device. This
+// descriptor must not define its own keyboard collection with that ID.
 #define RID_TOUCH   0x02
 #define RID_MAXCNT  0x03
 #define RID_CONSUMER 0x04
@@ -62,15 +64,11 @@ static const uint8_t desc[] = {
   0x09, 0x55, 0x25, MAX_FINGERS, 0x75, 0x08, 0x95, 0x01, 0xB1, 0x02,
   0xC0,
 
-  // Keyboard: report ID 1, 8 bytes. ENTER = 0x28, DEL = 0x2A, ASCII text.
-  0x05, 0x01, 0x09, 0x06, 0xA1, 0x01,
-  0x85, RID_KEY,
-  0x05, 0x07,
-  0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01,
-  0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
-  0x75, 0x08, 0x95, 0x01, 0x81, 0x03,
-  0x19, 0x00, 0x29, 0x65, 0x75, 0x08, 0x95, 0x06, 0x81, 0x00,
-  0xC0,
+  // NOTE: keyboard lives in the standard USBHIDKeyboard device below, not in
+  // this descriptor. A hand-rolled keyboard collection here (tried Dec 2026,
+  // with and without the LED OUTPUT block) enumerates and binds a layout on
+  // Android but delivers no key events. The proven Arduino class owns report
+  // ID 1; this descriptor must not claim it.
 
   // Consumer control: report ID 4, one 16-bit usage. HOME = 0x223, BACK = 0x224.
   0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01,
@@ -105,25 +103,37 @@ public:
     if (report_id == RID_MAXCNT) { buffer[0] = MAX_FINGERS; return 1; }
     return 0;
   }
+  void _onOutput(uint8_t report_id, const uint8_t* buffer, uint16_t len) {
+    // Keyboard LED state (Num/Caps/Scroll/Kana/Compose). Nothing to drive on
+    // this board; accept and ignore so the host never stalls on SET_REPORT.
+    (void)report_id; (void)buffer; (void)len;
+  }
   bool send(touch_report_t* r) {
     return hid.SendReport(RID_TOUCH, r, sizeof(*r));
   }
 };
 
 TouchDevice touch;
+// Declared after `touch` so the shared HID interface keeps protocol NONE
+// (composite with report IDs); the keyboard class only adds its descriptor.
+USBHIDKeyboard Keyboard;
 touch_report_t report;
 
-// --- Composite HID: keyboard and consumer control -------------------------
-// Each key press is sent as (down, delay, up) so Android sees a full tap.
+// --- Keyboard via the proven Arduino USBHIDKeyboard ------------------------
+// The class owns report ID 1 and the LED output; one press+release per call.
 
-bool sendKey(uint8_t code, uint8_t modifier = 0) {
-  uint8_t down[8] = {modifier, 0, code, 0, 0, 0, 0, 0};
-  bool ok = touch.hid.SendReport(RID_KEY, down, sizeof(down));
-  delay(20);
-  uint8_t up[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-  ok = touch.hid.SendReport(RID_KEY, up, sizeof(up)) && ok;
-  delay(12);
-  return ok;
+bool sendKeyChar(char c) {
+  size_t n = Keyboard.write((uint8_t)c);
+  delay(15);
+  return n > 0;
+}
+
+bool sendKeySpecial(uint8_t arduinoKey) {
+  Keyboard.press(arduinoKey);
+  delay(30);
+  Keyboard.release(arduinoKey);
+  delay(15);
+  return true;
 }
 
 bool sendConsumer(uint16_t usage) {
@@ -267,8 +277,8 @@ void processCommand(const char* c) {
     bool ok;
     if (strcmp(keyName, "HOME") == 0)      ok = sendConsumer(0x223);
     else if (strcmp(keyName, "BACK") == 0) ok = sendConsumer(0x224);
-    else if (strcmp(keyName, "ENTER") == 0) ok = sendKey(0x28);
-    else if (strcmp(keyName, "DEL") == 0)  ok = sendKey(0x2A);
+    else if (strcmp(keyName, "ENTER") == 0) ok = sendKeySpecial(KEY_RETURN);
+    else if (strcmp(keyName, "DEL") == 0)  ok = sendKeySpecial(KEY_BACKSPACE);
     else { Serial0.println("ERR unknown key"); return; }
     Serial0.println(ok ? "DONE" : "ERR usb send failed");
     return;
@@ -280,12 +290,18 @@ void processCommand(const char* c) {
   if (strncmp(c, "TEXT ", 5) == 0) {
     const char* p = c + 5;
     if (*p == '\0') { Serial0.println("ERR bad text"); return; }
+    // Validate against the host contract charset first; Keyboard.write would
+    // silently drop unmapped chars. asciiKey is the shared table.
+    for (const char* q = p; *q; q++) {
+      uint8_t modifier = 0;
+      if (asciiKey((unsigned char)*q, &modifier) == 0) {
+        Serial0.println("ERR bad text");
+        return;
+      }
+    }
     bool ok = true;
     for (; *p; p++) {
-      uint8_t modifier = 0;
-      uint8_t code = asciiKey((unsigned char)*p, &modifier);
-      if (code == 0) { Serial0.println("ERR bad text"); return; }
-      if (!sendKey(code, modifier)) ok = false;
+      if (!sendKeyChar(*p)) ok = false;
     }
     Serial0.println(ok ? "DONE" : "ERR usb send failed");
     return;
@@ -333,6 +349,7 @@ void setup() {
   Serial0.begin(115200);
   Serial0.printf("BOOT %s reset=%s\n", FW_NAME, resetReasonToken(rtc_get_reset_reason(0)));
   touch.begin();
+  Keyboard.begin();
   USB.productName("Test Touch");
   USB.begin();
   delay(3000);             // give the phone time to enumerate the HID device
