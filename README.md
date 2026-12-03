@@ -40,7 +40,8 @@ Python 3.11 or 3.12. No hardware is needed for the test suite.
 
 ## Gates
 
-Every change runs all five checks:
+CI runs the four code gates on every change. The repository audit is run locally
+before each merge (it inspects git state and origin, which are not stable inside CI):
 
 ```bash
 .venv/bin/ruff check .
