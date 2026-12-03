@@ -25,7 +25,6 @@ from typing import Any
 from farm.adapters.esp32_serial import open_esp32_no_reset
 from farm.adapters.udev import enumerate_esp32
 
-DEFAULT_SERIAL = "5C63001367"
 DEFAULT_VECTORS = Path(__file__).resolve().parents[1] / "protocol" / "serial_vectors.json"
 
 
@@ -169,13 +168,20 @@ def print_results(results: Sequence[CaseResult]) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--serial", default=DEFAULT_SERIAL, help="board serial from by-id name")
+    parser.add_argument(
+        "--serial", action="append", default=[], help="board serial from by-id name"
+    )
     parser.add_argument("--port", help="explicit serial port (overrides --serial discovery)")
     parser.add_argument("--vectors", type=Path, default=DEFAULT_VECTORS)
     parser.add_argument(
         "--timeout", type=float, default=15.0, help="seconds per reply (covers 10 s swipe)"
     )
     args = parser.parse_args(argv)
+    # Never silently target a particular personal board (L6 of review v5).
+    if not args.serial and not args.port:
+        parser.error("select a board with --serial SERIAL or --port PORT")
+    if len(args.serial) > 1:
+        parser.error("this tool runs one board at a time; pass a single --serial")
 
     try:
         vectors = load_vectors(args.vectors)
@@ -183,7 +189,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             port = args.port
             label = args.port
         else:
-            board = resolve_board(enumerate_esp32(), args.serial)
+            board = resolve_board(enumerate_esp32(), args.serial[0])
             port, label = port_of(board), str(_field(board, "serial"))
         handle = open_esp32_no_reset(port, baud=115200, timeout=0.2)
     except (ValueError, OSError, RuntimeError) as exc:

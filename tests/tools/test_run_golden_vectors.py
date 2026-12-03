@@ -11,6 +11,7 @@ from farm.testing.fake_serial import FakeEsp32Serial
 from tools.run_golden_vectors import (
     CaseResult,
     load_vectors,
+    main,
     port_of,
     resolve_board,
     run_vectors,
@@ -146,6 +147,12 @@ def test_resolve_board_accepts_dataclass_devices_from_udev():
     devices = [DeviceLike("5C63001367", "/dev/serial/by-id/a-if00")]
     board = resolve_board(devices, "5C63001367")
     assert port_of(board) == "/dev/serial/by-id/a-if00"
+
+
+def test_main_requires_an_explicit_board():
+    with pytest.raises(SystemExit) as exc:
+        main([])
+    assert exc.value.code == 2
 
 
 def test_resolve_board_rejects_unknown_serial():

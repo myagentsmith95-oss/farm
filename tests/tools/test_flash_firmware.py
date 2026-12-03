@@ -1,6 +1,7 @@
 """N-board flash tool: compile once, upload to every board, verify each."""
 import hashlib
 import json
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -157,6 +158,22 @@ def test_board_flash_carries_identity(tmp_path: Path):
     assert all(isinstance(r, BoardFlash) for r in report.results)
     assert report.results[0].serial == "5C63001367"
     assert report.results[0].port == BOARDS[0]["port"]
+
+
+def test_temp_dirs_are_removed_after_flash(tmp_path: Path, monkeypatch):
+    created: list[Path] = []
+    real_mkdtemp = tempfile.mkdtemp
+
+    def tracking_mkdtemp(prefix: str | None = None) -> str:
+        path = real_mkdtemp(prefix=prefix)
+        created.append(Path(path))
+        return path
+
+    monkeypatch.setattr("tools.flash_firmware.tempfile.mkdtemp", tracking_mkdtemp)
+    report, _ = flash(tmp_path / "sketch.ino", BOARDS)
+    assert report.ok
+    assert len(created) == 2
+    assert all(not path.exists() for path in created)
 
 
 def test_write_log_appends_json_lines(tmp_path: Path):

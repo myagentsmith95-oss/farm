@@ -122,35 +122,44 @@ def flash_boards(
 
     stem = sketch.stem
     sketch_root = Path(tempfile.mkdtemp(prefix="farm-sketch-"))
-    sketch_dir = sketch_root / stem
-    sketch_dir.mkdir()
-    if sketch.is_file():
-        shutil.copy2(sketch, sketch_dir / sketch.name)
-    build_dir = Path(tempfile.mkdtemp(prefix="farm-fw-"))
+    build_dir: Path | None = None
+    try:
+        build_dir = Path(tempfile.mkdtemp(prefix="farm-fw-"))
+        sketch_dir = sketch_root / stem
+        sketch_dir.mkdir()
+        if sketch.is_file():
+            shutil.copy2(sketch, sketch_dir / sketch.name)
 
-    code, output = run([cli, "compile", "--fqbn", fqbn, "--build-path", str(build_dir), str(sketch_dir)])
-    if code != 0:
-        raise RuntimeError(f"compile failed ({code}): {output}")
-
-    binary = build_dir / f"{stem}.ino.bin"
-    if not binary.is_file():
-        raise RuntimeError(f"compiled binary not found at {binary}")
-    sha256 = hashlib.sha256(binary.read_bytes()).hexdigest()
-
-    results: list[BoardFlash] = []
-    for board in boards:
-        serial = str(_field(board, "serial"))
-        port = str(_field(board, "port"))
         code, output = run(
-            [cli, "upload", "--fqbn", fqbn, "--port", port, "--input-dir", str(build_dir)]
+            [cli, "compile", "--fqbn", fqbn, "--build-path", str(build_dir), str(sketch_dir)]
         )
         if code != 0:
-            results.append(BoardFlash(serial, port, False, False, f"upload failed: {output}"))
-            continue
-        verified, detail = _verify(port, open_port, verify_timeout_s)
-        results.append(BoardFlash(serial, port, True, verified, detail))
+            raise RuntimeError(f"compile failed ({code}): {output}")
 
-    return FlashReport(str(binary), sha256, tuple(results))
+        binary = build_dir / f"{stem}.ino.bin"
+        if not binary.is_file():
+            raise RuntimeError(f"compiled binary not found at {binary}")
+        sha256 = hashlib.sha256(binary.read_bytes()).hexdigest()
+
+        results: list[BoardFlash] = []
+        for board in boards:
+            serial = str(_field(board, "serial"))
+            port = str(_field(board, "port"))
+            code, output = run(
+                [cli, "upload", "--fqbn", fqbn, "--port", port, "--input-dir", str(build_dir)]
+            )
+            if code != 0:
+                results.append(BoardFlash(serial, port, False, False, f"upload failed: {output}"))
+                continue
+            verified, detail = _verify(port, open_port, verify_timeout_s)
+            results.append(BoardFlash(serial, port, True, verified, detail))
+
+        return FlashReport(str(binary), sha256, tuple(results))
+    finally:
+        # Each build strands a multi-MB binary; never leave it behind (L4).
+        shutil.rmtree(sketch_root, ignore_errors=True)
+        if build_dir is not None:
+            shutil.rmtree(build_dir, ignore_errors=True)
 
 
 def write_log(path: Path, report: FlashReport) -> None:
