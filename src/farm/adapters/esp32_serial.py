@@ -18,6 +18,8 @@ _BAUD = 115200
 _MIN_SWIPE_MS = 16
 _MAX_SWIPE_MS = 10000
 _MAX_LINE_CHARS = 96  # mirrors firmware MAX_LINE
+_EXPECTED_FW = "touch-fw-3"
+_EXPECTED_PROTO = "serial_v1"
 _PING_INTERVAL_S = 0.5
 _POLL_S = 0.002
 _KEY_CODES = frozenset({"HOME", "BACK", "ENTER", "DEL"})
@@ -82,6 +84,14 @@ def _encode_unchecked(command: Mapping[str, Any]) -> str:
     raise ValueError(f"unknown command name: {name!r}")
 
 
+def parse_version_reply(line: str) -> tuple[str, str] | None:
+    """Parse `OK <firmware> <protocol>`. Kept separate from decode_reply kinds."""
+    parts = line.split()
+    if len(parts) == 3 and parts[0] == "OK":
+        return parts[1], parts[2]
+    return None
+
+
 def decode_reply(line: str) -> str | None:
     """Classify one board line: READY, OK, DONE, ERR, BOOT, LOG or OTHER."""
     if not line:
@@ -122,6 +132,7 @@ class Esp32SerialBackend:
         width: int,
         height: int,
         timeout_s: float = 5.0,
+        strict_version: bool = False,
     ) -> None:
         self._serial = serial
         self.width = width
@@ -130,6 +141,10 @@ class Esp32SerialBackend:
         self.closed = False
         self.needs_rehandshake = False
         self._line_buffer = b""
+        self.strict_version = strict_version
+        self.firmware_version: str | None = None
+        self.protocol_version: str | None = None
+        self.version_mismatch: str | None = None
 
     def supports(self, action: object) -> bool:
         return not self.closed and _supported_action(action)
@@ -204,6 +219,9 @@ class Esp32SerialBackend:
                         # ready, or a direct caller gets misplaced touches.
                         self.sync_resolution()
                     self.needs_rehandshake = False
+                    # Identify the firmware before trusting the seat. Default
+                    # policy records a mismatch; strict mode refuses it (F3).
+                    self._check_version()
                     return
                 if kind == "BOOT":
                     saw_boot = True
@@ -211,6 +229,53 @@ class Esp32SerialBackend:
             else:
                 time.sleep(_POLL_S)
         raise InputError("timeout waiting for READY")
+
+    def _check_version(self) -> None:
+        """Read the board's VERSION identity once per handshake.
+
+        A mismatch is surfaced as `version_mismatch` for the supervisor to log;
+        it raises only when this backend was constructed with strict_version.
+        Strict mode is opt-in during staged rollouts, where one seat can still
+        be on older firmware while another has already been flashed.
+        """
+        self._serial.write(b"VERSION\n")
+        deadline = time.monotonic() + self.timeout_s
+        reply: str | None = None
+        while time.monotonic() < deadline:
+            text = self._next_line()
+            if text is None:
+                time.sleep(_POLL_S)
+                continue
+            if text.startswith("BOOT "):
+                self.needs_rehandshake = True
+                self.version_mismatch = "board reset during VERSION check"
+                if self.strict_version:
+                    raise InputError(self.version_mismatch)
+                return
+            if text.startswith("#"):
+                continue
+            reply = text
+            break
+
+        if reply is None:
+            self.version_mismatch = "no VERSION reply"
+            if self.strict_version:
+                raise InputError(self.version_mismatch)
+            return
+
+        parsed = parse_version_reply(reply)
+        if parsed is None:
+            self.version_mismatch = f"unexpected VERSION reply: {reply}"
+            if self.strict_version:
+                raise InputError(self.version_mismatch)
+            return
+
+        self.firmware_version, self.protocol_version = parsed
+        expected = f"{_EXPECTED_FW} {_EXPECTED_PROTO}"
+        if parsed != (_EXPECTED_FW, _EXPECTED_PROTO):
+            self.version_mismatch = f"version mismatch: got {parsed[0]} {parsed[1]}, expected {expected}"
+            if self.strict_version:
+                raise InputError(self.version_mismatch)
 
     def sync_resolution(self, width: int | None = None, height: int | None = None) -> None:
         w = self.width if width is None else width
