@@ -274,12 +274,16 @@ void processCommand(const char* c) {
     return;
   }
 
-  char text[96];
-  if (sscanf(c, "TEXT %95s", text) == 1) {
+  // Parse the rest of the line, not %s: the payload may contain spaces.
+  // MAX_LINE bounds the line to 96 chars, so c + 5 holds at most 91 payload
+  // chars — no extra buffer is needed. asciiKey already maps ' ' to 0x2C.
+  if (strncmp(c, "TEXT ", 5) == 0) {
+    const char* p = c + 5;
+    if (*p == '\0') { Serial0.println("ERR bad text"); return; }
     bool ok = true;
-    for (char* p = text; *p; p++) {
+    for (; *p; p++) {
       uint8_t modifier = 0;
-      uint8_t code = asciiKey(*p, &modifier);
+      uint8_t code = asciiKey((unsigned char)*p, &modifier);
       if (code == 0) { Serial0.println("ERR bad text"); return; }
       if (!sendKey(code, modifier)) ok = false;
     }

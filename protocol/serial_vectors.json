@@ -471,6 +471,62 @@
       "note": "US keyboard layout, ASCII only"
     },
     {
+      "id": "text_hello_world",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "text",
+        "value": "hello world"
+      },
+      "host": "TEXT hello world",
+      "board": "DONE",
+      "note": "spaces are typed via keyboard usage 0x2C"
+    },
+    {
+      "id": "text_punctuation",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "text",
+        "value": "a-b,c.d=e"
+      },
+      "host": "TEXT a-b,c.d=e",
+      "board": "DONE",
+      "note": "all supported punctuation classes"
+    },
+    {
+      "id": "text_bad_char",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "raw",
+        "line": "TEXT bad@char"
+      },
+      "host": "TEXT bad@char",
+      "board": "ERR bad text",
+      "note": "@ is outside the US-layout subset"
+    },
+    {
+      "id": "text_too_long",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "raw",
+        "line": "TEXT aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "host": "TEXT aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "board": "ERR line too long",
+      "note": "97 chars exceeds MAX_LINE 96"
+    },
+    {
       "id": "version",
       "res": [
         494,

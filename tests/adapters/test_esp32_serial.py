@@ -15,7 +15,7 @@ from farm.adapters.esp32_serial import (
     encode_command,
     open_esp32_no_reset,
 )
-from farm.contracts.actions import Key, Swipe, Tap, Text
+from farm.contracts.actions import TEXT_CHARSET, TEXT_MAX_CHARS, Key, Swipe, Tap, Text
 from farm.contracts.errors import InputError, UnsupportedAction
 from farm.testing.fake_serial import FakeEsp32Serial
 from tests.contracts.input_backend_suite import InputBackendContract
@@ -107,7 +107,7 @@ class ChoppedSerial(FakeEsp32Serial):
 def test_vectors_are_well_formed():
     assert VECTORS["protocol"] == "serial_v1"
     ids = [case["id"] for case in CASES]
-    assert len(ids) == len(set(ids)) == 33
+    assert len(ids) == len(set(ids)) == 37
     for case in CASES:
         assert {"id", "res", "command", "host", "board"} <= set(case)
         if case["host"] is None:
@@ -204,6 +204,57 @@ def test_perform_text_sends_exact_text_line():
     serial.feed("DONE")
     backend.perform(Text(value="hello"))
     assert serial.sent == [b"TEXT hello\n"]
+
+
+def test_perform_text_allows_spaces_and_supported_punctuation():
+    serial, backend = make_backend()
+    serial.feed("DONE")
+    backend.perform(Text(value="hello world, ok."))
+    assert serial.sent == [b"TEXT hello world, ok.\n"]
+
+
+def test_perform_text_rejects_unsupported_characters():
+    serial, backend = make_backend()
+    with pytest.raises(ValueError, match="charset"):
+        backend.perform(Text(value="bad@char"))
+    assert serial.sent == []
+
+
+@pytest.mark.parametrize("value", ["a\nb", "a\rb"])
+def test_perform_text_rejects_newlines(value):
+    serial, backend = make_backend()
+    with pytest.raises(ValueError, match="CR/LF"):
+        backend.perform(Text(value=value))
+    assert serial.sent == []
+
+
+def test_perform_text_rejects_overlong_payload():
+    serial, backend = make_backend()
+    with pytest.raises(ValueError, match="91"):
+        backend.perform(Text(value="a" * 92))
+    assert serial.sent == []
+
+
+def test_encode_command_rejects_newline_at_protocol_boundary():
+    with pytest.raises(ValueError, match="CR/LF"):
+        encode_command({"name": "raw", "line": "PING\nREADY"})
+
+
+def test_text_constants_match_firmware_charset_and_line_budget():
+    assert set("abcXYZ019 -=,.") <= TEXT_CHARSET
+    assert "@" not in TEXT_CHARSET
+    assert TEXT_MAX_CHARS == 91  # "TEXT " + 91 = MAX_LINE 96
+
+
+def test_firmware_text_parser_accepts_the_rest_of_the_line():
+    source = (
+        Path(__file__).resolve().parents[2]
+        / "firmware"
+        / "esp32_seat"
+        / "hil_touch_updated.ino"
+    ).read_text(encoding="utf-8")
+    assert 'sscanf(c, "TEXT %95s"' not in source
+    assert 'strncmp(c, "TEXT ", 5) == 0' in source
 
 
 def test_error_reply_becomes_input_error():

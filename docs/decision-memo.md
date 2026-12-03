@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.43
-**Supersedes:** ADF-DEC-V1.42 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.44
+**Supersedes:** ADF-DEC-V1.43 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 1, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -80,6 +80,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C65 | Composite HID landed: the firmware descriptor now carries keyboard (RID 1) and consumer-control (RID 4) collections alongside the digitizer. `KEY HOME/BACK` uses consumer usages 0x223/0x224, `KEY ENTER/DEL` uses keyboard 0x28/0x2A, and `TEXT <ascii>` types a US-layout string; `KEY APP_SWITCH` correctly returns `ERR unknown key` (D-7). The host encoder and `Esp32SerialBackend` now support Key/Text, with APP_SWITCH excluded from `supports()`. Vectors grew to 33 with six new cases. Both seats flashed in one invocation (compile once → upload twice), **33/33 vectors passed on both**. Caveat: `DONE` proves the HID report was sent, and the *physical* effect of the keys is **not yet confirmed** — after the hardware re-cabling the board↔card pairing changed (board `5C63001367` now drives `/dev/video4`) and the tap coordinates are misaligned, so the §15 physical checks are still pending. | ch. 4A, §15, O8 | settled |
 | C66 | Board↔phone↔card pairing re-verified after the rig was re-cabled. A long swipe was injected from one board at a time while both cards were captured: board `5C63001367` changed only `/dev/video4` (61.1 mean grey diff, ~0 on the other card) and board `5C63002523` changed only `/dev/video0` (67.45, ~0 on the other); both changed frames showed the app drawer. This is a causal test, not the rejected practice of guessing pairing from an undirected diff. `capture_evidence.DEFAULT_MAP` and the runbook were updated: `5C63001367 → pci-0000:00:1d.0-usb-0:1.3.1.1:1.0`, `5C63002523 → pci-0000:0a:00.0-usb-0:1:1.0`. Coordinate calibration against a named landmark is still needed before §15 physical checks. | ch. 4A, ch. 8, C65 | settled |
 | C67 | Code review v5 recorded at `docs/farm-code-review-v5.md` (head `c2bb39d`, 529 tests green). It found a real TEXT defect cluster: firmware `TEXT %95s` truncates at the first space, host validation misses newline injection, and the only vector is a single word. Also noted VERSION is unused host-side and several small tool issues. Disposition: TEXT fix first (it gates the §15 text check), then tool fixes, then VERSION validation with a staged strict policy. L2 resolved by clarifying that CI runs four code gates and the audit is local; LICENSE stays closed per O9; L8/L9/L10 deferred. | ch. 4A, O8/O9 | settled |
+| C68 | Fixed review-v5 F1/F2 (TEXT defect cluster) across all three legs. Firmware now parses the rest of the line with `strncmp(c, "TEXT ", 5)` instead of `%95s`, so spaces are typed; host validates CR/LF, the exact `TEXT_CHARSET` and `TEXT_MAX_CHARS = 91` (5 + 91 = MAX_LINE 96); `encode_command` rejects CR/LF at the protocol boundary for every command. Added pure `TEXT_CHARSET`/`TEXT_MAX_CHARS` to contracts as the single rulebook, four new vectors (`text_hello_world`, `text_punctuation`, `text_bad_char`, `text_too_long`), and drift guards tying vectors and firmware to the contract. Firmware compiles; 542 tests green. | ch. 4A, O8, review-v5 F1/F2 | settled |
 
 **Open items carried forward**
 

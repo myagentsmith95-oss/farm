@@ -10,7 +10,7 @@ import time
 from collections.abc import Mapping
 from typing import Any, Protocol, cast, runtime_checkable
 
-from farm.contracts.actions import Key, Swipe, Tap, Text
+from farm.contracts.actions import TEXT_CHARSET, TEXT_MAX_CHARS, Key, Swipe, Tap, Text
 from farm.contracts.errors import InputError, UnsupportedAction
 from farm.contracts.models import InputMode
 
@@ -43,7 +43,17 @@ class SerialLike(Protocol):
 
 
 def encode_command(command: Mapping[str, Any]) -> str:
-    """Encode one structured command as an exact protocol v1 host line."""
+    """Encode one command as exactly one protocol line, rejecting CR/LF."""
+    line = _encode_unchecked(command)
+    # A CR/LF in a payload would inject a second command and desynchronise
+    # every later reply (F2 of review v5). This is the protocol boundary.
+    if "\n" in line or "\r" in line:
+        raise ValueError("protocol line must not contain CR/LF")
+    return line
+
+
+def _encode_unchecked(command: Mapping[str, Any]) -> str:
+    """Encode one structured command without the one-line invariant."""
     name = command["name"]
     if name == "ping":
         return "PING"
@@ -157,8 +167,13 @@ class Esp32SerialBackend:
         elif isinstance(action, Key):
             command = {"name": "key", "code": str(action.code)}
         elif isinstance(action, Text):
-            if not action.value.isascii():
-                raise ValueError("TEXT is ASCII only on the HID keyboard")
+            if "\n" in action.value or "\r" in action.value:
+                raise ValueError("protocol line must not contain CR/LF")
+            if len(action.value) > TEXT_MAX_CHARS:
+                raise ValueError(f"TEXT payload exceeds {TEXT_MAX_CHARS} characters")
+            unsupported = set(action.value) - TEXT_CHARSET
+            if unsupported:
+                raise ValueError(f"TEXT charset only; unsupported: {''.join(sorted(unsupported))!r}")
             command = {"name": "text", "value": action.value}
         else:
             raise UnsupportedAction("action not supported by this HID backend")

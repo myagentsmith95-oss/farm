@@ -25,7 +25,7 @@ encoder and on the firmware. Hardware facts come from `docs/ARCHITECTURE.md` §�
 | `TAP <x> <y> [hold]` | `DONE` / `ERR ...` | hold defaults to 200 ms, valid 20..5000. |
 | `SWIPE <x1> <y1> <x2> <y2> <ms>` | `DONE` / `ERR ...` | `ms` valid 16..10000. Straight line only. |
 | `KEY <NAME>` | `DONE` / `ERR unknown key` | HOME/BACK = consumer 0x223/0x224; ENTER/DEL = keyboard 0x28/0x2A. APP_SWITCH is not a HID key (D-7). |
-| `TEXT <ascii>` | `DONE` / `ERR bad text` | US-layout keyboard, ASCII only; unsupported characters are rejected. |
+| `TEXT <payload>` | `DONE` / `ERR bad text` | US-layout keyboard. Charset: letters, digits, space, `-`, `=`, `,`, `.`; max 91 payload chars ("TEXT " + 91 = MAX_LINE 96). Spaces are typed via usage 0x2C; unsupported chars give `ERR bad text`. |
 
 Board-initiated lines:
 
@@ -76,7 +76,7 @@ Implemented as `open_esp32_no_reset()` in `farm.adapters.esp32_serial`.
 
 ## 6. Golden vectors and the Python side
 
-`serial_vectors.json` carries 33 cases: handshake, firmware/protocol `VERSION`, `KEY`, `TEXT`, `RES`
+`serial_vectors.json` carries 37 cases: handshake, firmware/protocol `VERSION`, `KEY`, `TEXT` (single word, spaces, punctuation, bad char, too long), `RES`
 boundaries, TAP/SWIPE boundary coordinates and min/max durations, invalid inputs, the
 unknown-command and line-too-long errors, and the boot banner. Each case has a structured `command`, the exact `host` line,
 and the expected `board` reply, so the encoder and the firmware can be checked against
@@ -90,7 +90,7 @@ The adapter also runs the reusable `InputBackendContract` suite.
 
 The third leg — the real firmware — is checked by `tools/run_golden_vectors.py`. It
 opens a board without resetting it (`open_esp32_no_reset`), handshakes with PING, and
-sends all 33 vector lines, comparing each reply verbatim. Before a case it re-declares
+sends all 37 vector lines, comparing each reply verbatim. Before a case it re-declares
 `RES` whenever the required coordinate space differs from the current one; this is
 essential after `RES 65535 65535` succeeds, or the out-of-range TAP/SWIPE cases would
 pass for the wrong reason. A `BOOT` banner during the run fails that case and every

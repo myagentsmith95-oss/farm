@@ -1,4 +1,4 @@
-"""Golden-vector runner: drive the 33 host lines against firmware, no hardware."""
+"""Golden-vector runner: drive the 37 host lines against firmware, no hardware."""
 import json
 import re
 from dataclasses import dataclass
@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from farm.contracts.actions import TEXT_CHARSET, TEXT_MAX_CHARS
 from farm.testing.fake_serial import FakeEsp32Serial
 from tools.run_golden_vectors import (
     CaseResult,
@@ -65,15 +66,15 @@ def _run(fw: SimulatedFirmware, **kwargs) -> list[CaseResult]:
     return run_vectors(fw, CASES, **opts)
 
 
-def test_load_vectors_has_33_cases():
+def test_load_vectors_has_37_cases():
     vectors = load_vectors(VECTORS_PATH)
     assert vectors["protocol"] == "serial_v1"
-    assert len(vectors["cases"]) == 33
+    assert len(vectors["cases"]) == 37
 
 
 def test_all_cases_pass_against_simulated_firmware():
     results = _run(SimulatedFirmware(CASES, cold_boot=True))
-    assert len(results) == 33
+    assert len(results) == 37
     assert all(r.ok for r in results), [r for r in results if not r.ok]
     assert results[-1].id == "boot_banner"
     assert results[-1].actual == "no unexpected BOOT"
@@ -166,6 +167,22 @@ def _firmware_define(name: str) -> str:
 def test_boot_banner_vector_matches_firmware_name():
     banner = next(c for c in CASES if c["id"] == "boot_banner")["board"]
     assert banner.startswith(f"BOOT {_firmware_define('FW_NAME')} reset=")
+
+
+def test_text_vectors_agree_with_contract_charset_and_budget():
+    cases = [c for c in CASES if c["id"].startswith("text_")]
+    passing = [c for c in cases if c["board"] == "DONE"]
+    assert len(passing) >= 3  # hello, hello world, punctuation
+    for case in passing:
+        payload = case["host"][len("TEXT ") :]
+        assert payload and len(payload) <= TEXT_MAX_CHARS
+        assert set(payload) <= TEXT_CHARSET
+    too_long = next(c for c in cases if c["id"] == "text_too_long")
+    assert len(too_long["host"]) == 97  # MAX_LINE is 96
+    assert too_long["board"] == "ERR line too long"
+    bad = next(c for c in cases if c["id"] == "text_bad_char")
+    assert any(ch not in TEXT_CHARSET for ch in bad["host"][len("TEXT ") :])
+    assert bad["board"] == "ERR bad text"
 
 
 def test_version_vector_matches_firmware_defines():
