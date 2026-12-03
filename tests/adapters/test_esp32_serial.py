@@ -47,6 +47,8 @@ class ResponsiveSerial(FakeEsp32Serial):
             self.pings += 1
             if self.pings > self.pings_before_ready:
                 self.feed("READY")
+        elif data == b"VERSION\n":
+            self.feed("OK touch-fw-3 serial_v1")
         elif data.startswith(b"RES "):
             self.feed("OK")
         elif (
@@ -59,12 +61,30 @@ class ResponsiveSerial(FakeEsp32Serial):
         return result
 
 
+class VersionSerial(FakeEsp32Serial):
+    """Answers PING and VERSION with a configurable identity banner."""
+
+    def __init__(self, reply: str = "OK touch-fw-3 serial_v1") -> None:
+        super().__init__()
+        self.reply = reply
+
+    def write(self, data: bytes) -> int:
+        result = super().write(data)
+        if data == b"PING\n":
+            self.feed("READY")
+        elif data == b"VERSION\n" and self.reply:
+            self.feed(self.reply)
+        return result
+
+
 class RebootingSerial(FakeEsp32Serial):
     def write(self, data: bytes) -> int:
         result = super().write(data)
         if data == b"PING\n":
             self.feed("BOOT touch-fw-2")
             self.feed("READY")
+        elif data == b"VERSION\n":
+            self.feed("OK touch-fw-3 serial_v1")
         elif data.startswith(b"RES "):
             self.feed("OK")
         return result
@@ -144,14 +164,40 @@ def test_decode_reply(line, kind):
 
 
 def test_handshake_and_resolution_use_lockstep_replies():
-    serial, backend = make_backend()
-    serial.feed("READY")
+    serial = VersionSerial()
+    backend = Esp32SerialBackend(serial, width=494, height=1019, timeout_s=0.05)
     backend.handshake()
-    assert serial.sent == [b"PING\n"]
+    assert serial.sent == [b"PING\n", b"VERSION\n"]
+    assert backend.firmware_version == "touch-fw-3"
+    assert backend.protocol_version == "serial_v1"
+    assert backend.version_mismatch is None
 
     serial.feed("OK")
     backend.sync_resolution()
     assert serial.sent[-1] == b"RES 494 1019\n"
+
+
+def test_handshake_records_version_mismatch_without_failing_by_default():
+    serial = VersionSerial("OK touch-fw-2 serial_v1")
+    backend = Esp32SerialBackend(serial, width=494, height=1019, timeout_s=0.05)
+    backend.handshake()
+    assert "touch-fw-2" in backend.version_mismatch
+
+
+def test_handshake_strict_version_rejects_mismatch():
+    serial = VersionSerial("OK touch-fw-2 serial_v1")
+    backend = Esp32SerialBackend(
+        serial, width=494, height=1019, timeout_s=0.05, strict_version=True
+    )
+    with pytest.raises(InputError, match="version"):
+        backend.handshake()
+
+
+def test_handshake_records_missing_version_reply():
+    serial = VersionSerial("")
+    backend = Esp32SerialBackend(serial, width=494, height=1019, timeout_s=0.02)
+    backend.handshake()
+    assert "no VERSION reply" in backend.version_mismatch
 
 
 def test_perform_tap_converts_normalized_coordinates_and_blocks_until_done():
@@ -376,7 +422,7 @@ def test_handshake_after_boot_restores_the_coordinate_space():
     backend = Esp32SerialBackend(serial, 494, 1019, timeout_s=0.2)
     backend.handshake()
     assert backend.needs_rehandshake is False
-    assert serial.sent == [b"PING\n", b"RES 494 1019\n"]
+    assert serial.sent == [b"PING\n", b"RES 494 1019\n", b"VERSION\n"]
 
 
 def test_long_swipe_gets_an_extended_deadline():
@@ -411,7 +457,7 @@ def test_recover_rehandshakes_and_resyncs():
     backend.needs_rehandshake = True
     backend.recover()
     assert backend.needs_rehandshake is False
-    assert serial.sent == [b"PING\n", b"RES 494 1019\n"]
+    assert serial.sent == [b"PING\n", b"VERSION\n", b"RES 494 1019\n"]
 
 
 def test_partial_lines_are_assembled_until_lf():

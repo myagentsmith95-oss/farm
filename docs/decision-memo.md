@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.45
-**Supersedes:** ADF-DEC-V1.44 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.46
+**Supersedes:** ADF-DEC-V1.45 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 1, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -82,6 +82,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C67 | Code review v5 recorded at `docs/farm-code-review-v5.md` (head `c2bb39d`, 529 tests green). It found a real TEXT defect cluster: firmware `TEXT %95s` truncates at the first space, host validation misses newline injection, and the only vector is a single word. Also noted VERSION is unused host-side and several small tool issues. Disposition: TEXT fix first (it gates the §15 text check), then tool fixes, then VERSION validation with a staged strict policy. L2 resolved by clarifying that CI runs four code gates and the audit is local; LICENSE stays closed per O9; L8/L9/L10 deferred. | ch. 4A, O8/O9 | settled |
 | C68 | Fixed review-v5 F1/F2 (TEXT defect cluster) across all three legs. Firmware now parses the rest of the line with `strncmp(c, "TEXT ", 5)` instead of `%95s`, so spaces are typed; host validates CR/LF, the exact `TEXT_CHARSET` and `TEXT_MAX_CHARS = 91` (5 + 91 = MAX_LINE 96); `encode_command` rejects CR/LF at the protocol boundary for every command. Added pure `TEXT_CHARSET`/`TEXT_MAX_CHARS` to contracts as the single rulebook, four new vectors (`text_hello_world`, `text_punctuation`, `text_bad_char`, `text_too_long`), and drift guards tying vectors and firmware to the contract. Firmware compiles; 542 tests green. | ch. 4A, O8, review-v5 F1/F2 | settled |
 | C69 | Applied review-v5 low-severity tool fixes: repo_audit now prefers `.venv/bin/pytest` (L1); `flash_firmware.py` removes both temp dirs in a `finally` (L4); `Esp32SerialBackend._next_line` caps the buffer at 96 chars and flags rehandshake (L5); `run_golden_vectors.py` requires an explicit `--serial`/`--port` instead of a personal-board default (L6); unused `pyudev` dependency dropped (L7). 545 tests green. | ch. 4A, review-v5 L1/L4/L5/L6/L7 | settled |
+| C70 | Fixed review-v5 F3: `Esp32SerialBackend.handshake()` now sends `VERSION` after the first READY, parses `OK <fw> <protocol>` via `parse_version_reply`, and records `firmware_version`/`protocol_version`/`version_mismatch`. Default policy is **warn-and-record**; `strict_version=True` fails closed. Staged rollout needs warn until both seats run the same firmware. All adapter fakes answer VERSION; affected command-sequence tests updated. Verified on real hardware: `touch-fw-3 / serial_v1`, no mismatch. 548 tests green. | ch. 4A, O6, review-v5 F3 | settled |
 
 **Open items carried forward**
 

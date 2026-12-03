@@ -108,6 +108,9 @@ Host-side hardening (all covered by tests):
   consumed by the next command and report a false success.
 - Swipe duration is validated host-side to 16..10000 ms, matching the firmware.
 - `handshake()` re-PINGs every 0.5 s until READY; one PING is not enough for a cold boot.
+  It then sends `VERSION` and records the firmware/protocol identity. A mismatch is
+  stored in `version_mismatch` and only raises when the backend is constructed with
+  `strict_version=True` — a staged rollout can run mixed firmware without outage.
 - `sync_resolution(w, h)` updates the adapter's coordinate size, so rotation and re-crop
   convert subsequent actions with the size the board was actually told about.
 - On a timeout the port is drained and `needs_rehandshake` is set; `perform()` then
