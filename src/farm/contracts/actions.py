@@ -55,7 +55,23 @@ class Key(_Action):
     code: KeyCode
 
 
+# The HID keyboard in touch-fw-3 uses a US layout with this exact subset.
+# Kept here as the single rulebook so host validation, vectors and docs agree.
+TEXT_CHARSET = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -=,."
+)
+# Protocol line is "TEXT " (5 chars) + payload; serial_v1 MAX_LINE is 96.
+TEXT_MAX_CHARS = 91
+
+
 class Text(_Action):
+    """ASCII text typed on the composite HID keyboard.
+
+    Only ``TEXT_CHARSET`` is supported and the payload is at most
+    ``TEXT_MAX_CHARS``; CR/LF are forbidden because one contract action must
+    stay one protocol line. Backends must validate before sending.
+    """
+
     kind: Literal["text"] = "text"
     value: Annotated[str, Field(min_length=1)]
 
