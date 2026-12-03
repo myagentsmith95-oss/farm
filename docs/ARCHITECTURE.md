@@ -1,10 +1,10 @@
 # Android Device Farm — Project Documentation
 
 **Version:** 1.2 · December 1, 2026
-**Baselines:** farm repo @ `main` (memo V1.48, 554 tests green) ·
+**Baselines:** farm repo @ `main` (memo V1.49, 554 tests green) ·
 experiments repo `stop-esp32-s3-to-reboot` @ `c29950e` (working hardware proof)
 **Status as of:** 1 December 2026 — fix tasks 1–12 and the first W2 serial slice are
-complete (see the memo change log, C25–C72). The farm baseline is stated by memo version
+complete (see the memo change log, C25–C73). The farm baseline is stated by memo version
 and test count because a git hash goes stale on every merge; the experiments hash anchors
 the hardware facts in §§3–8, which were **not** changed by this status refresh.
 **Status labels used everywhere:** [proven] = runs on real hardware in experiments ·
@@ -472,7 +472,14 @@ Task 13 acceptance on the **no-ADB phone**:
 - [ ] recents via enrolled touch macro
 - [ ] zero resets across a full session; BOOT recovery re-handshakes and re-RESes
 - [ ] watchdog/STOP releases contacts mid-swipe; no stuck fingers
-- [ ] all golden vectors green on Python and firmware
+- [x] all golden vectors green on Python and firmware (40/40 on both seats, 4 Dec 2026)
+
+Verification status (4 December 2026) — what was actually observed on hardware:
+taps land (rotations not tested); `KEY HOME` returns to home on both phones;
+`TEXT hello world` types visibly and `KEY DEL 6` deletes visibly on both phones;
+BOOT recovery (forced reset → re-handshake → re-RES) verified; BACK/ENTER report
+`DONE` without a confirmed visible effect; recents opened via nav button (touch
+macro not enrolled); zero-reset soak, watchdog/STOP still open (STOP unimplemented).
 **W3:** capture loop in the farm + latency measurement (content-to-input for ADB seats).
 **W4:** runner v1 + overnight run. **W5:** Maa gate. **W9:** scale soak.
 
