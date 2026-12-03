@@ -257,6 +257,14 @@ def test_firmware_text_parser_accepts_the_rest_of_the_line():
     assert 'strncmp(c, "TEXT ", 5) == 0' in source
 
 
+def test_line_buffer_is_capped_and_flags_rehandshake():
+    serial, backend = make_backend()
+    serial.feed("X" * 200)
+    with pytest.raises(InputError, match="96"):
+        backend.perform(Tap(x=0, y=0))
+    assert backend.needs_rehandshake is True
+
+
 def test_error_reply_becomes_input_error():
     serial, backend = make_backend()
     serial.feed("ERR out of range")

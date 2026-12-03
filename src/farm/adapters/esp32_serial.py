@@ -17,6 +17,7 @@ from farm.contracts.models import InputMode
 _BAUD = 115200
 _MIN_SWIPE_MS = 16
 _MAX_SWIPE_MS = 10000
+_MAX_LINE_CHARS = 96  # mirrors firmware MAX_LINE
 _PING_INTERVAL_S = 0.5
 _POLL_S = 0.002
 _KEY_CODES = frozenset({"HOME", "BACK", "ENTER", "DEL"})
@@ -267,6 +268,12 @@ class Esp32SerialBackend:
             if not raw:
                 return None
             self._line_buffer += raw
+            if len(self._line_buffer) > _MAX_LINE_CHARS:
+                # A device streaming without LF must not grow this forever.
+                # Drop the partial line and refuse work until re-handshake.
+                self._line_buffer = b""
+                self.needs_rehandshake = True
+                raise InputError(f"line exceeds {_MAX_LINE_CHARS} chars")
             if b"\n" in self._line_buffer:
                 line, self._line_buffer = self._line_buffer.split(b"\n", 1)
                 return line.decode("utf-8", errors="ignore").strip()

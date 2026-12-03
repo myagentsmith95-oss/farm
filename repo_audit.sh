@@ -125,7 +125,11 @@ grep -m1 -o "DOC ADF-DEC-V[0-9.]*" docs/decision-memo.md 2>/dev/null | sed 's/^/
 
 echo
 echo "== 6. Tests and layering"
-PYTEST=$(command -v pytest || echo .venv/bin/pytest)
+if [ -x .venv/bin/pytest ]; then
+  PYTEST=.venv/bin/pytest
+else
+  PYTEST=$(command -v pytest || echo pytest)
+fi
 if [ -x "$PYTEST" ]; then
   OUT=$("$PYTEST" -q 2>&1 | tail -n 3)
   echo "$OUT" | sed 's/^/  /'
