@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.47
-**Supersedes:** ADF-DEC-V1.46 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.48
+**Supersedes:** ADF-DEC-V1.47 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 1, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -84,6 +84,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C69 | Applied review-v5 low-severity tool fixes: repo_audit now prefers `.venv/bin/pytest` (L1); `flash_firmware.py` removes both temp dirs in a `finally` (L4); `Esp32SerialBackend._next_line` caps the buffer at 96 chars and flags rehandshake (L5); `run_golden_vectors.py` requires an explicit `--serial`/`--port` instead of a personal-board default (L6); unused `pyudev` dependency dropped (L7). 545 tests green. | ch. 4A, review-v5 L1/L4/L5/L6/L7 | settled |
 | C70 | Fixed review-v5 F3: `Esp32SerialBackend.handshake()` now sends `VERSION` after the first READY, parses `OK <fw> <protocol>` via `parse_version_reply`, and records `firmware_version`/`protocol_version`/`version_mismatch`. Default policy is **warn-and-record**; `strict_version=True` fails closed. Staged rollout needs warn until both seats run the same firmware. All adapter fakes answer VERSION; affected command-sequence tests updated. Verified on real hardware: `touch-fw-3 / serial_v1`, no mismatch. 548 tests green. | ch. 4A, O6, review-v5 F3 | settled |
 | C71 | Fixed the silent keyboard failure from `docs/KEYBOARD_HID_FINDINGS.md`: the hand-rolled keyboard collection (report ID 1 in the shared digitizer descriptor) enumerated and bound a layout but Android delivered no key events — first as written, then again after adding the standard LED OUTPUT block. The keyboard collection was removed from the custom descriptor and replaced with the proven Arduino `USBHIDKeyboard` class (owns report ID 1); touch (IDs 2-3) and consumer (ID 4) stay custom and `KEY HOME` still works. `KEY ENTER/DEL` use press/release, `TEXT` uses `Keyboard.write()` after `asciiKey` validation so `ERR bad text` semantics hold. Both seats reflashed, 37/37 vectors on both, and `TEXT hello world` visibly typed on both phones. | ch. 4A, §15, O8 | settled |
+| C72 | Counted key repeat: `Key` gains optional `count` (1..32, default 1) so single delete is `KEY DEL` and multi delete is one atomic `KEY DEL n`. Encoder omits the count when 1 (existing vectors unchanged); firmware parses `KEY <NAME> [count]` with `sscanf(c + 4, "%15s %d")`, rejects 0 and >32 with `ERR out of range`, and loops the press atomically. Three new vectors (`key_del_x5`, `key_del_zero`, `key_del_too_many`); 40 total. The Maa adapter will map one counted action to N `press_key(67)` calls when W6 lands. | ch. 4A, §15, O8 | settled |
 
 **Open items carried forward**
 

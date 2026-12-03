@@ -127,7 +127,7 @@ class ChoppedSerial(FakeEsp32Serial):
 def test_vectors_are_well_formed():
     assert VECTORS["protocol"] == "serial_v1"
     ids = [case["id"] for case in CASES]
-    assert len(ids) == len(set(ids)) == 37
+    assert len(ids) == len(set(ids)) == 40
     for case in CASES:
         assert {"id", "res", "command", "host", "board"} <= set(case)
         if case["host"] is None:
@@ -243,6 +243,27 @@ def test_perform_key_sends_exact_key_line():
     serial.feed("DONE")
     backend.perform(Key(code="HOME"))
     assert serial.sent == [b"KEY HOME\n"]
+
+
+def test_key_count_defaults_to_one_and_validates_range():
+    assert Key(code="DEL").count == 1
+    with pytest.raises(Exception):
+        Key(code="DEL", count=0)
+    with pytest.raises(Exception):
+        Key(code="DEL", count=33)
+
+
+def test_perform_key_with_count_sends_counted_line():
+    serial, backend = make_backend()
+    serial.feed("DONE")
+    backend.perform(Key(code="DEL", count=5))
+    assert serial.sent == [b"KEY DEL 5\n"]
+
+
+def test_encoder_omits_count_one_but_includes_count_five():
+    assert encode_command({"name": "key", "code": "DEL"}) == "KEY DEL"
+    assert encode_command({"name": "key", "code": "DEL", "count": 1}) == "KEY DEL"
+    assert encode_command({"name": "key", "code": "DEL", "count": 5}) == "KEY DEL 5"
 
 
 def test_perform_text_sends_exact_text_line():
