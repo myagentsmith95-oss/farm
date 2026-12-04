@@ -39,6 +39,33 @@ def test_dim_screen_is_detected_by_coverage_not_mean():
     assert find_active_area(frame) == (713, 0, 1206, 1018)
 
 
+def test_dark_glass_found_by_floor_not_brightness():
+    # Drawer-like frame: dark gradient floor (luma 8) with a bright search
+    # bar and nav dots. Brightness coverage would amputate the dark bands;
+    # the backlight floor (pillarboxes are pure 0) marks the whole glass.
+    frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+    frame[:, 713:1207] = 8
+    frame[40:80, 750:1170] = 200
+    frame[1040:1050, 900:1020] = 220
+    assert find_active_area(frame) == (713, 0, 1206, 1079)
+
+
+def test_padded_crop_serves_glass_with_margin():
+    class FakeCap:
+        def read(self):
+            frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+            frame[:, 713:1207] = 8
+            frame[40:80, 750:1170] = 200
+            return True, frame
+
+    source = UvcCaptureSource("/dev/fake", signal_timeout_s=0.2, retry_interval_s=0.01)
+    source._cap = FakeCap()
+    source._started = True
+    frame = source.refresh()
+    assert frame.area == (713, 0, 1206, 1079)
+    assert (frame.width, frame.height) == (510, 1080)
+
+
 def test_no_signal_returns_none():
     frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
     assert find_active_area(frame) is None
@@ -100,7 +127,8 @@ def test_refresh_waits_for_hdmi_lock_after_color_bars():
     source._cap = FakeCap([color_bar_frame(), color_bar_frame(), phone_frame()])
     source._started = True
     frame = source.refresh()
-    assert frame.width == 494 and frame.height == 1019
+    # Glass plus the _PAD margin per side, clamped to the capture.
+    assert frame.width == 510 and frame.height == 1027
     assert source.area == (713, 0, 1206, 1018)
 
 
