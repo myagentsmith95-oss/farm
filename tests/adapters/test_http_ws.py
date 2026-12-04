@@ -10,11 +10,18 @@ from farm.testing.input import FakeInputBackend
 from tests.console.test_stream import cycling
 
 
-def make_client(log=None) -> TestClient:
+def make_client(log=None, raw=False, frame=None) -> TestClient:
     from farm.adapters.http_ws import create_app
 
-    streams = {"s1": SeatStream("s1", cycling(9), fps=50.0)}
-    return TestClient(create_app(streams, event_log=log))
+    refresh = cycling(9) if frame is None else scripted_frames(frame)
+    streams = {"s1": SeatStream("s1", refresh, fps=50.0)}
+    return TestClient(create_app(streams, event_log=log, raw=raw))
+
+
+def scripted_frames(frame):
+    def _refresh():
+        return frame
+    return _refresh
 
 
 def test_grid_lists_seats():
@@ -77,3 +84,32 @@ def test_api_seats_reports_status():
         assert response.status_code == 200
         body = response.json()
         assert body["seats"][0]["id"] == "s1"
+
+
+def test_websocket_raw_mode_maps_markers_to_full_frame():
+    import json
+
+    import cv2
+    import numpy as np
+
+    from farm.contracts.frame import Frame, FrameSource
+
+    img = np.full((8, 8, 3), 9, dtype=np.uint8)
+    frame = Frame(width=1920, height=1080, captured_ns=1,
+                  source=FrameSource.UVC,
+                  data=cv2.imencode(".jpg", img)[1].tobytes(),
+                  area=(0, 0, 959, 1079))
+    log = InMemoryEventLog()
+    observer = ActionObserver(FakeInputBackend(), log, device_id="s1")
+    with make_client(log, raw=True, frame=frame) as client:
+        with client.websocket_connect("/ws/s1") as ws:
+            observer.perform(Tap(x=0.5, y=0.5))
+            message = None
+            for _ in range(50):
+                raw = ws.receive()
+                if "text" in raw:
+                    message = json.loads(raw["text"])
+                    break
+            assert message is not None
+            assert message["kind"] == "tap"
+            assert message["x"] == 0.25 and message["y"] == 0.5

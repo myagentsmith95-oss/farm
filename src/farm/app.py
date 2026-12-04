@@ -89,6 +89,7 @@ class Rig:
 
     streams: dict[str, SeatStream] = field(default_factory=dict)
     log: InMemoryEventLog = field(default_factory=InMemoryEventLog)
+    raw: bool = False
     _teardown: list[Callable[[], None]] = field(default_factory=list)
 
     def close(self) -> None:
@@ -132,11 +133,12 @@ def build_rig(args: argparse.Namespace) -> Rig:
         card = _match_card(key, cards)
         if card is None:
             raise ValueError(f"no capture card matches {key!r}")
-        source = UvcCaptureSource(card.video_dev)
+        source = UvcCaptureSource(card.video_dev, crop=not args.raw)
         source.start()
         rig._teardown.append(source.close)
         rig.streams[seat_id] = SeatStream(seat_id, source.refresh, fps=args.fps)
         rig._teardown.append(rig.streams[seat_id].close)
+        rig.raw = bool(args.raw)
         if seat_id in serials:
             board = _match_board(serials[seat_id], boards)
             if board is None:
@@ -237,6 +239,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--demo", type=float, default=None, metavar="SECONDS",
                         help="opt-in demo traffic between actions; off unless given")
     parser.add_argument("--sim", action="store_true", help="one synthetic seat, no hardware")
+    parser.add_argument("--raw", action="store_true",
+                        help="serve whole uncropped captures; no limits from the detector")
     args = parser.parse_args(argv)
     try:
         rig = build_rig(args)
@@ -249,7 +253,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"  {seat_id}: {state}")
     try:
         uvicorn.run(
-            create_app(rig.streams, rig.log),
+            create_app(rig.streams, rig.log, raw=rig.raw),
             host=args.host,
             port=args.port,
             log_level="warning",

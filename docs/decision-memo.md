@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.63
-**Supersedes:** ADF-DEC-V1.62 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.64
+**Supersedes:** ADF-DEC-V1.63 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -100,6 +100,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C85 | Input overlay (streaming Phase 2): `console/overlay.py` maps action events to draw commands, the seat socket multiplexes JPEG frames with JSON markers, the browser draws fading tap/swipe/key/text markers on a second canvas; `app.py` wires real backends behind `ActionObserver` into one shared log plus a startup HDMI health gate and an opt-in `--demo` loop. Verified live: health gate LIVE/LIVE, real demo taps/swipes produced correct markers next to live frames on both seats; phones parked at Home after. No demo traffic unless `--demo` is passed. | ch. 5, streaming ph.2 | settled |
 | C86 | Console landing page is a live grid: both seats stream side by side with markers (shared `watchSeat` viewer, per-seat canvases). | ch. 5 | settled |
 | C87 | Console grid polish: landing-page title removed (video-first page), both tiles pinned to equal display height (`72vh`) so different phone crops render level; overlay markers scale with canvases. Source crops still content-dependent (see streaming crop analysis) — display fix only. | ch. 5 | settled |
+| C88 | Raw console mode (`--raw`): no limits from the detector — seats serve the whole uncropped 1920x1080 capture (bars/black/phone all visible); detection still runs per frame for the health gate and to attach `Frame.area`; overlay markers are remapped phone-rect -> full-frame server-side so they land correctly. Verified live: both seats LIVE, 1920x1080 frames on both sockets. | ch. 5 | settled |
 
 **Open items carried forward**
 

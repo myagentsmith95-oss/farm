@@ -99,6 +99,7 @@ class UvcCaptureSource:
         signal_timeout_s: float = _SIGNAL_TIMEOUT_S,
         retry_interval_s: float = _RETRY_INTERVAL_S,
         drain: int = 3,
+        crop: bool = True,
     ) -> None:
         if drain < 1:
             raise ValueError(f"drain must be at least 1, got {drain}")
@@ -108,6 +109,7 @@ class UvcCaptureSource:
         self.signal_timeout_s = signal_timeout_s
         self.retry_interval_s = retry_interval_s
         self.drain = drain
+        self._crop = crop
         self._cap: Any = None
         self._latest: Frame | None = None
         self._started = False
@@ -167,16 +169,25 @@ class UvcCaptureSource:
     def _store(self, frame: Any, area: tuple[int, int, int, int]) -> Frame:
         x0, y0, x1, y1 = area
         self.area = area
-        crop = frame[y0 : y1 + 1, x0 : x1 + 1]
-        encoded, data = cv2.imencode(".jpg", crop)
+        if self._crop:
+            pixels = frame[y0 : y1 + 1, x0 : x1 + 1]
+            width, height = x1 - x0 + 1, y1 - y0 + 1
+        else:
+            # Raw mode: serve the whole capture uncropped (pillarboxes and
+            # all) so nothing is hidden by the detector. Detection still runs
+            # so `area` stays available for marker mapping and the health gate.
+            pixels = frame
+            height, width = frame.shape[:2]
+        encoded, data = cv2.imencode(".jpg", pixels)
         if not encoded:
             raise CaptureError("frame encode failed")
         self._latest = Frame(
-            width=x1 - x0 + 1,
-            height=y1 - y0 + 1,
+            width=width,
+            height=height,
             captured_ns=time.monotonic_ns(),
             source=FrameSource.UVC,
             data=data.tobytes(),
+            area=area,
         )
         return self._latest
 

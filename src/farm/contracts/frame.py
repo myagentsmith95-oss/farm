@@ -24,3 +24,4 @@ class Frame(BaseModel):
     captured_ns: Annotated[int, Field(ge=0)]
     source: FrameSource
     data: Annotated[bytes, Field(min_length=1)]
+    area: tuple[int, int, int, int] | None = None

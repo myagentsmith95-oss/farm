@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
 
-from farm.console.overlay import recent_actions
+from farm.console.overlay import recent_actions, remap_to_full_frame
 from farm.console.stream import SeatStream
 from farm.contracts.event_log import EventLog
 from farm.contracts.frame import Frame
@@ -37,12 +37,16 @@ def seat_summary(stream: SeatStream) -> dict[str, object]:
 
 
 def create_app(
-    streams: Mapping[str, SeatStream], event_log: EventLog | None = None
+    streams: Mapping[str, SeatStream],
+    event_log: EventLog | None = None,
+    raw: bool = False,
 ) -> FastAPI:
     """Build the console app over already-constructed seat streams.
 
     When `event_log` is given, each seat socket also forwards fresh
     `action.performed` events as JSON draw commands (the input overlay).
+    With `raw`, seats serve the whole uncropped capture, so phone-relative
+    markers are remapped into full-frame coordinates via each frame's area.
     """
     templates = Environment(loader=FileSystemLoader(VIEWS_DIR / "templates"))
     app = FastAPI(title="farm-console")
@@ -89,6 +93,13 @@ def create_app(
                         window_ms=ACTION_WINDOW_MS,
                         device_id=seat_id,
                     )
+                    if raw and latest is not None and latest.area is not None:
+                        commands = [
+                            remap_to_full_frame(
+                                command, latest.area, latest.width, latest.height
+                            )
+                            for command in commands
+                        ]
                     for command in commands:
                         await websocket.send_json(command)
                 await asyncio.sleep(POLL_S)
