@@ -22,6 +22,8 @@ def test_grid_lists_seats():
         response = client.get("/")
         assert response.status_code == 200
         assert "s1" in response.text
+        assert "video-s1" in response.text
+        assert "/ws/s1" in response.text or "SEATS" in response.text
 
 
 def test_focus_view_known_and_unknown_seat():

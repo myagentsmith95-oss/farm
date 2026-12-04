@@ -52,7 +52,8 @@ def create_app(
     def index(request: Request) -> str:
         del request
         return templates.get_template("index.html").render(
-            seats=[seat_summary(s) for s in streams.values()]
+            seats=[seat_summary(s) for s in streams.values()],
+            seat_ids=list(streams),
         )
 
     @app.get("/seat/{seat_id}", response_class=HTMLResponse)

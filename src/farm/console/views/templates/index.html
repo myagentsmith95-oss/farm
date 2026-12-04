@@ -2,15 +2,24 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Farm console</title>
+<title>Farm console — all seats</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<h1>Farm console</h1>
-<ul>
+<h1>Farm console — all seats live</h1>
+<div id="grid">
 {% for seat in seats %}
-<li><a href="/seat/{{ seat.id }}">{{ seat.id }}</a> — {{ seat.status }} ({{ seat.subscribers }} watching)</li>
+<div class="tile">
+<h2><a href="/seat/{{ seat.id }}">{{ seat.id }}</a></h2>
+<div class="hud" id="hud-{{ seat.id }}">connecting…</div>
+<div class="stage">
+<canvas id="video-{{ seat.id }}" class="video"></canvas>
+<canvas id="overlay-{{ seat.id }}" class="overlay"></canvas>
+</div>
+</div>
 {% endfor %}
-</ul>
+</div>
+<script>const SEATS = {{ seat_ids | tojson }};</script>
+<script src="/static/app.js"></script>
 </body>
 </html>
