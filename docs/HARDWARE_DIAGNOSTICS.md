@@ -348,7 +348,10 @@ Controls from the same session: with the settle delay the full `"hello world"`
 appeared; without it, on a fresh focus, only `"orld"`. The golden-vector runner
 can never check this — it has no screen awareness — so it is a
 physical-procedure rule: never trust a `TEXT` that follows a focus tap without
-a settle or a cursor check.
+a settle or a cursor check. The mechanization is `wait_until_settled()` in
+`farm.capture.settle`: poll the card until consecutive frames stop changing
+instead of sleeping a fixed delay (fixed sleeps are still the fallback where no
+screen check is possible).
 
 ## Next after `RESULT: OK`
 
