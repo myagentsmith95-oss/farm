@@ -95,6 +95,11 @@ must re-sync the coordinate space before injecting touch.
   board transmitted; whether the phone obeyed depends on hidden state. If a
   step's purpose is setting up, its tools come from the proven list; if its
   purpose is testing, capture the result and expect it to fail.
+- In any unclear situation the default recovery is: nav-Home tap, a short wait
+  for the whole hardware path to warm up (HDMI re-lock, capture pipeline
+  settle, phone display pipeline), then a screenshot to confirm — only then
+  proceed. Capturing immediately after a state change risks a stale or
+  not-yet-locked frame, the same class of false signal as pre-lock colour bars.
 
 ## Screenshot evidence
 
