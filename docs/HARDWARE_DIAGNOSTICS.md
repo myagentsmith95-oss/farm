@@ -254,7 +254,9 @@ for the wrong reason. An unexpected `BOOT` fails that case and all later ones.
 
 This is a protocol check, not a physical one: `DONE` still only means the HID report
 was sent. Verified **26/26** on both `5C63001367` and `5C63002523` on 22 November 2026
-with `touch-fw-2`, then **27/27** on both seats on 1 December 2026 with `touch-fw-3`.
+with `touch-fw-2`, then **27/27** on both seats on 1 December 2026 with `touch-fw-3`,
+**33/33** after the composite-key extension, **37/37** after the TEXT fix, and
+**40/40** after counted `KEY DEL n` (3 December 2026).
 The extra cases are `VERSION`, `KEY HOME/BACK/ENTER/DEL/APP_SWITCH` and `TEXT hello`;
 `boot_banner` now expects `BOOT touch-fw-3 reset=<token>` but passes by absence of an
 unexpected BOOT. A deliberate reset on `5C63001367` produced

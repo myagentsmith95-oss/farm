@@ -97,7 +97,7 @@ pass for the wrong reason. A `BOOT` banner during the run fails that case and ev
 case after it. Run: `.venv/bin/python tools/run_golden_vectors.py --serial 5C63001367`.
 Verified 26/26 on both seats on 22 November 2026 with `touch-fw-2`, and 27/27 on both
 seats on 1 December 2026 after flashing `touch-fw-3`, then 33/33 on both after the
-composite-key extension. The `boot_banner` vector's reset
+composite-key extension, 37/37 after the TEXT fix, and 40/40 after counted `KEY DEL n`. The `boot_banner` vector's reset
 token varies, so that case passes by observing **no** unexpected BOOT, not by matching
 the string verbatim.
 
@@ -128,6 +128,11 @@ which the firmware clamps — harmless by design.
 - Heartbeat and watchdog release (architecture §5): 500 ms host heartbeat, 1500 ms
   timeout, release contacts on loss.
 - `STOP` to cancel mid-action, action ids with dedup, explicit `BUSY`.
+  Design constraint (recorded Dec 2026): counted `KEY DEL n` (and any future
+  multi-press) executes atomically on the board with no host supervision — a
+  `STOP` arriving mid-loop cannot interrupt it in the current firmware, and
+  `perform()` adds no gesture-duration extension for keys. The STOP design must
+  either make repeats interruptible or define them as uninterruptible units.
 - Firmware/protocol version in the `BOOT`/`READY` banner (settles O6).
 - New commands: `PATH`, `KEY`, `TEXT`, consumer `HOME`/`BACK`, optional `PINCH`.
 - `docs/ARCHITECTURE.md` §15 acceptance checklist on a no-ADB phone.
