@@ -45,6 +45,7 @@ class BoardFlash:
 class FlashReport:
     binary: str
     sha256: str
+    sketch: str
     results: tuple[BoardFlash, ...]
 
     @property
@@ -86,7 +87,13 @@ def _default_runner(argv: list[str]) -> tuple[int, str]:
 
 
 def _verify(port: str, opener: Opener, timeout_s: float) -> tuple[bool, str]:
-    """After upload, require the board to answer PING with READY."""
+    """After upload, require the board to answer PING with READY and identify itself.
+
+    The VERSION reply is checked for shape (`OK <fw> <proto>`), not for a
+    specific value — the tool flashes whatever sketch it was given. The
+    firmware identity lands in the detail string so the log records *which*
+    firmware answered, not just that something answered.
+    """
     handle = opener(port)
     try:
         handle.write(b"PING\n")
@@ -96,7 +103,7 @@ def _verify(port: str, opener: Opener, timeout_s: float) -> tuple[bool, str]:
             if raw:
                 text = raw.decode("utf-8", errors="ignore").strip()
                 if text == "READY":
-                    return True, "READY"
+                    return _verify_version(handle, timeout_s)
             else:
                 time.sleep(0.01)
         return False, "timeout waiting for READY"
@@ -104,6 +111,26 @@ def _verify(port: str, opener: Opener, timeout_s: float) -> tuple[bool, str]:
         return False, f"{type(exc).__name__}: {exc}"
     finally:
         handle.close()
+
+
+def _verify_version(handle: SerialLike, timeout_s: float) -> tuple[bool, str]:
+    """Read the VERSION banner once; fail closed when it is missing or malformed."""
+    handle.write(b"VERSION\n")
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        raw = handle.readline()
+        if raw:
+            text = raw.decode("utf-8", errors="ignore").strip()
+            if text.startswith("BOOT "):
+                return False, f"board reset during VERSION check ({text})"
+            if text.startswith("#") or not text:
+                continue
+            parts = text.split()
+            if len(parts) == 3 and parts[0] == "OK":
+                return True, f"READY, VERSION {parts[1]} {parts[2]}"
+            return False, f"unexpected VERSION reply: {text}"
+        time.sleep(0.01)
+    return False, "no VERSION reply"
 
 
 def flash_boards(
@@ -154,7 +181,7 @@ def flash_boards(
             verified, detail = _verify(port, open_port, verify_timeout_s)
             results.append(BoardFlash(serial, port, True, verified, detail))
 
-        return FlashReport(str(binary), sha256, tuple(results))
+        return FlashReport(str(binary), sha256, sketch.name, tuple(results))
     finally:
         # Each build strands a multi-MB binary; never leave it behind (L4).
         shutil.rmtree(sketch_root, ignore_errors=True)
@@ -166,8 +193,12 @@ def write_log(path: Path, report: FlashReport) -> None:
     """Append one JSON record per flash run: identity, hash and per-board result."""
     record: dict[str, Any] = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "binary": report.binary,
+        "sketch": report.sketch,
         "binary_sha256": report.sha256,
+        # The build directory is removed after flashing (L4), so no path is
+        # logged — a temp-dir path would be a dead pointer. The SHA-256 is the
+        # artifact identity; `sketch` names the source.
+        "build": "ephemeral, removed after upload",
         "boards": [asdict(r) for r in report.results],
         "ok": report.ok,
     }
@@ -176,8 +207,8 @@ def write_log(path: Path, report: FlashReport) -> None:
 
 
 def print_report(report: FlashReport) -> None:
-    print(f"binary: {report.binary}")
-    print(f"sha256: {report.sha256}")
+    print(f"sketch: {report.sketch}")
+    print(f"sha256: {report.sha256} (build dir removed after upload)")
     for r in report.results:
         print(f"  {r.serial}  {r.port}")
         print(f"    upload={'OK' if r.uploaded else 'FAIL'}  verify={'OK' if r.verified else 'FAIL'}  {r.detail}")
