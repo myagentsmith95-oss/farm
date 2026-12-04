@@ -267,6 +267,62 @@ not that the phone acted. The board↔phone↔card pairing is now re-verified (s
 above); what remains is coordinate calibration against a named landmark before the
 §15 key/text checks can be signed off.
 
+## Wire-capture playbook for silent HID failures
+
+Symptom: the board answers `DONE` but the phone does nothing — and the cause is
+not in the serial protocol (vectors green), the pairing (verified above) or the
+coordinates (tap lands, or the field is provably focused). At that point stop
+guessing from the host side. The one measurement that decides it is a USB-level
+capture of what the board actually emits.
+
+**Setup.** Move the board's USB OTG lead from the phone to a USB host port of
+the rig PC. The serial link to the PC must stay available so commands can still
+be sent. You need `usbhid-dump` and `evtest` on the rig PC, plus
+`hid_desc_check.py` (kept outside the repo next to the analysis notes).
+
+**Step 1 — dump and check the descriptor.**
+
+```bash
+for d in /sys/kernel/debug/hid/*303A*; do
+  sudo cat "$d/rdesc" > "descriptor_$(basename "$d").bin"
+done
+python3 hid_desc_check.py --dump descriptor_*.bin
+```
+
+A descriptor error (`REPORT_ID_SHARED`, `KEYBOARD_IN_TOUCH_REPORT`, keyboard
+usages outside a Keyboard application) means the layout is the cause — fix the
+descriptor, re-run the gate test (`tests/tools/test_hid_desc_gate.py`), reflash.
+
+**Step 2 — capture reports and key events.** Start `sudo evtest` in one terminal
+(pick the entry named like the board), `sudo usbhid-dump` in a second terminal,
+then send commands from a third:
+
+| Command over serial | `usbhid-dump` must show | `evtest` must show |
+|---|---|---|
+| `TEXT h` | `01 00 00 0B …` then `01 00 00 00 …` | `KEY_H` press, then release |
+| `KEY ENTER` | `01 00 00 28 …`, then release | `KEY_ENTER` press, then release |
+| `KEY HOME` | `04 23 02`, then `04 00 00` | `KEY_HOMEPAGE` press, then release |
+| One tap | Report with the touch report ID | `BTN_TOUCH` + absolute axis events |
+
+Save the dump and run `python3 hid_desc_check.py <descriptor> --wire capture.txt`:
+it decodes every keyboard report at the offsets the descriptor declares and
+flags an undeclared/doubled ID, a wrong length, a nonzero reserved byte, or a
+stuck key.
+
+**Step 3 — decide by the table.**
+
+| Result on the PC | Conclusion | Action |
+|---|---|---|
+| Checker reports a descriptor error | Layout is the cause | One report ID per collection (§7 fix pattern); re-run the gate test |
+| Descriptor passes, but no/unparseable reports on the wire | Send path is the cause | Check `SendReport` return values; answer `ERR`, never silent `DONE` |
+| Reports correct, `evtest` silent | Not expected from a matching descriptor | Verify dump and descriptor came from the same build; repeat |
+| `evtest` shows the key events | Board is correct; loss is on the phone side | Try a commercial USB keyboard on the phone; check field focus and IME |
+
+A commercial USB keyboard on the PC is the positive control — it must produce
+the same `evtest` events. This playbook was written after the December 2026
+keyboard investigation, which was solved empirically (stock `USBHIDKeyboard`)
+without ever taking this measurement. Next time, take it first.
+
 ## Next after `RESULT: OK`
 
 Golden vectors are done. The next step is the no-ADB acceptance checklist in
