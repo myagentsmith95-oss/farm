@@ -84,6 +84,17 @@ must re-sync the coordinate space before injecting touch.
   the string) while the IME/input connection establishes. Always focus, settle
   ~1.5 s or verify the cursor, then `TEXT` — see "Typing into a text field"
   below.
+- Setup steps may only use actuators that are already proven — never navigate
+  with the thing under test. To reach a known screen, use only actions whose
+  effect was already seen on that seat (today: the calibrated nav-bar taps, each
+  followed by a screenshot confirming the result). Do not use a `KEY`, `TEXT`,
+  swipe or macro to get into position while that same feature is what the
+  experiment is verifying. Precedent: `KEY HOME` sent to reach Home moved one
+  phone to its app home and left the other in search results (`DONE` on both) —
+  the setup silently became a second, uncontrolled experiment. `DONE` means the
+  board transmitted; whether the phone obeyed depends on hidden state. If a
+  step's purpose is setting up, its tools come from the proven list; if its
+  purpose is testing, capture the result and expect it to fail.
 
 ## Screenshot evidence
 
