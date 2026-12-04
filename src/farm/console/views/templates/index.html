@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Farm console</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<h1>Farm console</h1>
+<ul>
+{% for seat in seats %}
+<li><a href="/seat/{{ seat.id }}">{{ seat.id }}</a> — {{ seat.status }} ({{ seat.subscribers }} watching)</li>
+{% endfor %}
+</ul>
+</body>
+</html>

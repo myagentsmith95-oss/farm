@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Seat {{ seat_id }}</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<h1>Seat {{ seat_id }}</h1>
+<div id="hud">connecting…</div>
+<canvas id="video"></canvas>
+<script>const SEAT_ID = {{ seat_id | tojson }};</script>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -52,6 +52,8 @@ src/farm/adapters/udev.py src/farm/adapters/uvc_cv2.py
 src/farm/registry/__init__.py src/farm/registry/profiles.py src/farm/registry/seats.py src/farm/calibration/__init__.py
 src/farm/capture/__init__.py src/farm/capture/settle.py src/farm/control/__init__.py src/farm/control/input_router.py src/farm/runner/__init__.py src/farm/runner/event_log.py
 src/farm/vision/__init__.py src/farm/console/__init__.py src/farm/console/views/__init__.py
+src/farm/console/stream.py src/farm/adapters/http_ws.py src/farm/console/views/templates/index.html src/farm/console/views/templates/seat.html src/farm/console/views/static/app.js src/farm/console/views/static/style.css
+tests/console/__init__.py tests/console/test_stream.py tests/adapters/test_http_ws.py
 tests/__init__.py tests/contracts/__init__.py tests/adapters/__init__.py
 tests/adapters/test_esp32_serial.py
 tests/adapters/test_udev_discovery.py tests/adapters/test_uvc_cv2.py
