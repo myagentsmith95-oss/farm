@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.54
-**Supersedes:** ADF-DEC-V1.53 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.55
+**Supersedes:** ADF-DEC-V1.54 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -91,6 +91,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C76 | Firmware to touch-fw-3.1: the name now distinguishes post-keyboard-fix builds (item #2). Same PR propagates `Keyboard.press/release` results so a failed USB send answers `ERR` instead of `DONE` (#5), calls `releaseAll()` after KEY/TEXT so no modifier sticks (#9), and drops the dead `asciiKey` modifier param (validation-only table). 40 vectors unchanged in count; version/boot vectors follow the new name. | ch. 4A, O8 | settled |
 | C77 | Adopted from the external HID analysis: `tests/tools/test_hid_desc_gate.py` pins the custom descriptor report IDs (touch 2,3 + consumer 4; ID 1 forbidden as stock-keyboard property) and fails with a pointer to the checker on any edit; the wire-capture playbook (usbhid-dump + evtest + checker --wire) is now the prescribed next step for silent HID failures in the runbook. Deliberately not adopted: touch rewrite to ID 7, keyboard-first boot protocol. | ch. 8, O8 | settled |
 | C78 | Typing rule recorded: first keystrokes after a fresh focus are lost phone-side while the IME connection establishes (observed `"orld"` for `hello world`, 7 of 11 chars). Procedure is focus → settle ~1.5 s or verify cursor → TEXT; already-focused fields need no delay. Vector runner cannot check this — physical-procedure rule in the runbook. | ch. 8, §15 | settled |
+| C79 | `wait_until_settled()` in `farm.capture.settle`: poll a capture source until consecutive frames stop changing instead of sleeping blindly, with timeout + `SettleTimeoutError` carrying the last frame. Default `MeanDiffSettleChecker` passes the `SettleContract`; fixed sleeps remain only where no screen check is possible. Typing rule (C78) keeps its 1.5 s because a stable screen does not prove the IME is ready. | ch. 8, vision track | settled |
 
 **Open items carried forward**
 

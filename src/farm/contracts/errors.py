@@ -1,4 +1,5 @@
 """Farm-level errors. Adapters translate library errors into these at the seam."""
+from farm.contracts.frame import Frame
 
 
 class FarmError(Exception):
@@ -19,6 +20,18 @@ class CaptureError(FarmError):
 
 class StaleFrame(FarmError):
     """No frame is fresh enough."""
+
+
+class SettleTimeoutError(FarmError):
+    """The screen did not settle within the budget.
+
+    `last_frame` is the newest frame seen, attached for diagnosis — it shows
+    what the screen looked like when the wait gave up.
+    """
+
+    def __init__(self, message: str, last_frame: Frame | None = None) -> None:
+        super().__init__(message)
+        self.last_frame = last_frame
 
 
 class UnknownTemplate(FarmError):
