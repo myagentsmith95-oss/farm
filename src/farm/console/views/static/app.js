@@ -1,19 +1,21 @@
-// Seat focus view: JPEG video plus input-overlay markers.
+// Live seat views: JPEG video plus input-overlay markers.
 // Markers arrive as JSON on the same socket and fade by arrival time;
 // coordinates are normalized 0..1, matching the video frame.
-(() => {
-  const video = document.getElementById("video");
-  const overlay = document.getElementById("overlay");
+function watchSeat(seatId, video, overlay, hud) {
   const vctx = video.getContext("2d");
   const octx = overlay.getContext("2d");
-  const hud = document.getElementById("hud");
   let frames = 0, lastT = performance.now(), fps = 0;
   let markers = []; // {cmd, at}
   const FADE_MS = 1200;
+  let timer = null;
+
+  function setStatus(text, cls) {
+    hud.innerHTML = `<span class="${cls}">●</span> ${seatId} — ${text}`;
+  }
 
   function connect() {
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${location.host}/ws/${SEAT_ID}`);
+    const ws = new WebSocket(`${proto}://${location.host}/ws/${seatId}`);
     ws.binaryType = "arraybuffer";
     ws.onopen = () => setStatus("connected", "dot-live");
     ws.onmessage = (event) => {
@@ -42,10 +44,6 @@
       setStatus("disconnected — retrying…", "dot-nosignal");
       setTimeout(connect, 1000);
     };
-  }
-
-  function setStatus(text, cls) {
-    hud.innerHTML = `<span class="${cls}">●</span> ${SEAT_ID} — ${text}`;
   }
 
   function px(x, y) {
@@ -110,4 +108,23 @@
 
   setInterval(() => drawMarkers(performance.now()), 100);
   connect();
-})();
+}
+
+// Focus page defines SEAT_ID; grid page defines SEATS.
+if (typeof SEATS !== "undefined") {
+  for (const seatId of SEATS) {
+    watchSeat(
+      seatId,
+      document.getElementById(`video-${seatId}`),
+      document.getElementById(`overlay-${seatId}`),
+      document.getElementById(`hud-${seatId}`),
+    );
+  }
+} else if (typeof SEAT_ID !== "undefined") {
+  watchSeat(
+    SEAT_ID,
+    document.getElementById("video"),
+    document.getElementById("overlay"),
+    document.getElementById("hud"),
+  );
+}

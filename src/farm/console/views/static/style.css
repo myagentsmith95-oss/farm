@@ -1,10 +1,10 @@
 body { font-family: sans-serif; background: #111; color: #eee; margin: 1em; }
 a { color: #7db3ff; }
-#hud { font-family: monospace; margin: 0.5em 0; }
-#video { max-width: 95vw; border: 1px solid #444; display: block; }
-#overlay { position: absolute; top: 0; left: 0; max-width: 95vw; height: auto; pointer-events: none; }
+#hud, .hud { font-family: monospace; margin: 0.5em 0; }
+#video, canvas.video { max-width: 95vw; border: 1px solid #444; display: block; }
+#overlay, canvas.overlay { position: absolute; top: 0; left: 0; max-width: 95vw; height: auto; pointer-events: none; }
 #stage { position: relative; display: inline-block; }
-#hud { font-family: monospace; margin: 0.5em 0; }
+.tile { display: inline-block; vertical-align: top; margin: 0 1.5em 1.5em 0; }
 .dot-live { color: #4f4; }
 .dot-idle { color: #888; }
 .dot-nosignal { color: #f44; }
