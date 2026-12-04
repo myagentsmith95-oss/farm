@@ -8,6 +8,7 @@ function watchSeat(seatId, video, overlay, hud) {
   let markers = []; // {cmd, at}
   const FADE_MS = 1200;
   let timer = null;
+  let open = false;
 
   function setStatus(text, cls) {
     hud.innerHTML = `<span class="${cls}">●</span> ${seatId} — ${text}`;
@@ -17,7 +18,7 @@ function watchSeat(seatId, video, overlay, hud) {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const ws = new WebSocket(`${proto}://${location.host}/ws/${seatId}`);
     ws.binaryType = "arraybuffer";
-    ws.onopen = () => setStatus("connected", "dot-live");
+    ws.onopen = () => { open = true; setStatus("connected", "dot-live"); };
     ws.onmessage = (event) => {
       if (typeof event.data === "string") {
         try {
@@ -41,6 +42,7 @@ function watchSeat(seatId, video, overlay, hud) {
       img.src = url;
     };
     ws.onclose = () => {
+      open = false;
       setStatus("disconnected — retrying…", "dot-nosignal");
       setTimeout(connect, 1000);
     };
@@ -103,7 +105,7 @@ function watchSeat(seatId, video, overlay, hud) {
     const now = performance.now();
     fps = Math.round((frames * 1000) / Math.max(1, now - lastT));
     frames = 0; lastT = now;
-    setStatus(`connected — ${fps} fps`, "dot-live");
+    if (open) setStatus(`connected — ${fps} fps`, "dot-live");
   }, 1000);
 
   setInterval(() => drawMarkers(performance.now()), 100);
