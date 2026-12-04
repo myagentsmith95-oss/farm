@@ -104,6 +104,38 @@ def test_refresh_waits_for_hdmi_lock_after_color_bars():
     assert source.area == (713, 0, 1206, 1018)
 
 
+def test_raw_mode_serves_full_frame_with_detected_area():
+    class FakeCap:
+        def read(self):
+            return True, phone_frame()
+
+    source = UvcCaptureSource(
+        "/dev/fake", signal_timeout_s=0.2, retry_interval_s=0.01, crop=False
+    )
+    source._cap = FakeCap()
+    source._started = True
+    frame = source.refresh()
+    assert (frame.width, frame.height) == (1920, 1080)
+    assert frame.area == (713, 0, 1206, 1018)
+
+
+def test_raw_mode_still_rejects_no_signal():
+    class FakeCap:
+        def read(self):
+            return True, color_bar_frame()
+
+    source = UvcCaptureSource(
+        "/dev/fake", signal_timeout_s=0.05, retry_interval_s=0.01, crop=False
+    )
+    source._cap = FakeCap()
+    source._started = True
+    try:
+        source.refresh()
+        assert False, "expected StaleFrame"
+    except Exception as exc:
+        assert type(exc).__name__ == "StaleFrame"
+
+
 def phone_frame_at(x0, y0, x1, y1):
     frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
     frame[y0 : y1 + 1, x0 : x1 + 1] = 200

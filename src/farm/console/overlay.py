@@ -43,6 +43,43 @@ def action_to_draw(event: Event) -> dict[str, object] | None:
     return None
 
 
+def remap_to_full_frame(
+    command: dict[str, object],
+    area: tuple[int, int, int, int],
+    full_w: int,
+    full_h: int,
+) -> dict[str, object]:
+    """Map a phone-normalized draw command into full-frame normalized coords.
+
+    Raw mode serves the whole capture (pillarboxes included) while actions
+    stay phone-relative, so tap/swipe points are translated through the
+    detected phone rect. Key/text badges have no position and pass through.
+    """
+    x0, y0, x1, y1 = area
+    phone_w, phone_h = x1 - x0 + 1, y1 - y0 + 1
+
+    def px(nx: object) -> float:
+        assert isinstance(nx, (int, float))
+        return (x0 + nx * phone_w) / full_w
+
+    def py(ny: object) -> float:
+        assert isinstance(ny, (int, float))
+        return (y0 + ny * phone_h) / full_h
+
+    kind = command.get("kind")
+    if kind == "tap":
+        return {**command, "x": px(command["x"]), "y": py(command["y"])}
+    if kind == "swipe":
+        return {
+            **command,
+            "x1": px(command["x1"]),
+            "y1": py(command["y1"]),
+            "x2": px(command["x2"]),
+            "y2": py(command["y2"]),
+        }
+    return command
+
+
 def recent_actions(
     log: EventLog,
     since_seq: int,
