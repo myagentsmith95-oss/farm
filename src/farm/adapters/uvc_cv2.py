@@ -21,6 +21,12 @@ _SETTLE_S = 2.0
 _WARMUP = 15
 _SIGNAL_TIMEOUT_S = 20.0
 _RETRY_INTERVAL_S = 0.5
+# Backlight floor: pillarboxes measure pure 0 (max 0.0 over 50 columns on
+# both seats, drawer raws 2026-12-04) while even the darkest glass — drawer
+# gradient, empty space — sits at 4+. Anything above the floor is panel.
+_FLOOR = 3
+# Crop margin around the detected glass for scaler jitter (seats agree ±2px).
+_PAD = 8
 
 
 def is_color_bars(frame: Any) -> bool:
@@ -34,20 +40,17 @@ def is_color_bars(frame: Any) -> bool:
 
 
 def find_active_area(frame: Any) -> tuple[int, int, int, int] | None:
-    """Inclusive (x0, y0, x1, y1) of the portrait phone inside the pillarboxes."""
+    """Inclusive (x0, y0, x1, y1) of the portrait phone inside the pillarboxes.
+
+    Detects the backlight floor, not brightness: panel pixels sit above
+    _FLOOR even on the darkest wallpaper, while pillarboxes are pure black.
+    A bright-UI test would pass too, but dark content no longer amputates.
+    """
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     height, width = gray.shape[:2]
-    corners = [
-        gray[:40, :40],
-        gray[:40, -40:],
-        gray[-40:, :40],
-        gray[-40:, -40:],
-    ]
-    background = min(int(np.median(corner)) for corner in corners)
-    threshold = background + 25
     # Coverage, not mean luma: a dim screen with sparse bright content still
     # covers the panel, while a mean-based test loses the edges.
-    mask = gray > threshold
+    mask = gray > _FLOOR
     column_coverage = mask.sum(axis=0) / height
     columns = np.where(column_coverage >= 0.25)[0]
     if len(columns) == 0 or len(columns) > 0.6 * width:
@@ -58,6 +61,14 @@ def find_active_area(frame: Any) -> tuple[int, int, int, int] | None:
     if len(rows) == 0:
         return None
     return (x0, int(rows[0]), x1, int(rows[-1]))
+
+
+def pad_area(
+    area: tuple[int, int, int, int], pad: int = _PAD, w: int = _WIDTH, h: int = _HEIGHT
+) -> tuple[int, int, int, int]:
+    """Expand a detected rect by `pad` px per side, clamped to the capture."""
+    x0, y0, x1, y1 = area
+    return (max(0, x0 - pad), max(0, y0 - pad), min(w - 1, x1 + pad), min(h - 1, y1 + pad))
 
 
 def stable_area(
@@ -167,9 +178,11 @@ class UvcCaptureSource:
             time.sleep(self.retry_interval_s)
 
     def _store(self, frame: Any, area: tuple[int, int, int, int]) -> Frame:
-        x0, y0, x1, y1 = area
         self.area = area
         if self._crop:
+            # Serve the glass plus a small margin, not the bright blob: the
+            # rect is stable across content, so both seats render the same.
+            x0, y0, x1, y1 = pad_area(area)
             pixels = frame[y0 : y1 + 1, x0 : x1 + 1]
             width, height = x1 - x0 + 1, y1 - y0 + 1
         else:
