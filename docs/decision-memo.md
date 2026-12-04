@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.64
-**Supersedes:** ADF-DEC-V1.63 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.65
+**Supersedes:** ADF-DEC-V1.64 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -101,6 +101,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C86 | Console landing page is a live grid: both seats stream side by side with markers (shared `watchSeat` viewer, per-seat canvases). | ch. 5 | settled |
 | C87 | Console grid polish: landing-page title removed (video-first page), both tiles pinned to equal display height (`72vh`) so different phone crops render level; overlay markers scale with canvases. Source crops still content-dependent (see streaming crop analysis) — display fix only. | ch. 5 | settled |
 | C88 | Raw console mode (`--raw`): no limits from the detector — seats serve the whole uncropped 1920x1080 capture (bars/black/phone all visible); detection still runs per frame for the health gate and to attach `Frame.area`; overlay markers are remapped phone-rect -> full-frame server-side so they land correctly. Verified live: both seats LIVE, 1920x1080 frames on both sockets. | ch. 5 | settled |
+| C89 | Grid is a flex row: tiles share the row (`flex: 1 1 420px`), canvases scale by width so raw 16:9 tiles sit side by side at equal height; overlay canvas fills its stage so markers stay aligned. | ch. 5 | settled |
 
 **Open items carried forward**
 
