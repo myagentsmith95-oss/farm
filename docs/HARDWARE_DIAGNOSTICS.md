@@ -80,6 +80,10 @@ must re-sync the coordinate space before injecting touch.
 - The second card was unstable until its USB hubs got external power; after that
   both cards streamed simultaneously without conflict. Concurrent capture was
   **not** the cause of the colour bars.
+- Typing into a freshly focused field loses the first keystrokes (up to most of
+  the string) while the IME/input connection establishes. Always focus, settle
+  ~1.5 s or verify the cursor, then `TEXT` — see "Typing into a text field"
+  below.
 
 ## Screenshot evidence
 
@@ -322,6 +326,29 @@ A commercial USB keyboard on the PC is the positive control — it must produce
 the same `evtest` events. This playbook was written after the December 2026
 keyboard investigation, which was solved empirically (stock `USBHIDKeyboard`)
 without ever taking this measurement. Next time, take it first.
+
+## Typing into a text field: focus, settle, then type
+
+Proven 4 December 2026 on seat 2 (`5C63002523` / `/dev/video0`), and consistent
+with every earlier typing session on both phones.
+
+**Symptom.** `TEXT hello world` answers `DONE`, but the field shows a truncated
+string. The clearest case: after HOME → open Google app → tap the search box →
+`TEXT` immediately, the field showed only `"orld"` — 7 of 11 characters lost.
+The field's own history showed the same signature: `"ellohello worlda-b,c.d=e"`,
+where the very first string is missing its `h` and every later string is whole.
+
+**Cause.** The first keystrokes after a field freshly gains focus go nowhere
+while the IME/input connection establishes. All reports are sent (`DONE` every
+time), so this is phone-side, not firmware. Once the field is established in
+edit mode, typing works even with no delay.
+
+**Rule.** Focus tap → settle ~1.5 s (or visually verify the cursor) → `TEXT`.
+Controls from the same session: with the settle delay the full `"hello world"`
+appeared; without it, on a fresh focus, only `"orld"`. The golden-vector runner
+can never check this — it has no screen awareness — so it is a
+physical-procedure rule: never trust a `TEXT` that follows a focus tap without
+a settle or a cursor check.
 
 ## Next after `RESULT: OK`
 
