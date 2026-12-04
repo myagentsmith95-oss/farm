@@ -59,14 +59,17 @@ class RecordingRunner:
 
 
 class ReadySerial(FakeEsp32Serial):
-    def __init__(self, *, answer: bool = True) -> None:
+    def __init__(self, *, answer: bool = True, version_reply: str = "OK touch-fw-3 serial_v1") -> None:
         super().__init__()
         self.answer = answer
+        self.version_reply = version_reply
 
     def write(self, data: bytes) -> int:
         result = super().write(data)
         if data == b"PING\n" and self.answer:
             self.feed("READY")
+        elif data == b"VERSION\n" and self.answer:
+            self.feed(self.version_reply)
         return result
 
 
@@ -187,4 +190,25 @@ def test_write_log_appends_json_lines(tmp_path: Path):
         record = json.loads(line)
         assert record["binary_sha256"] == report.sha256
         assert len(record["boards"]) == 2
-        assert set(record) >= {"timestamp", "binary", "binary_sha256", "boards", "ok"}
+        assert set(record) >= {"timestamp", "sketch", "binary_sha256", "boards", "ok"}
+        # The build directory is removed after flashing (L4); the log must
+        # not point at a path that no longer exists.
+        assert "binary" not in record
+        assert record["sketch"] == "sketch.ino"
+
+
+def test_verify_records_firmware_identity(tmp_path: Path):
+    opener, handles = make_opener()
+    report, _ = flash(tmp_path / "sketch.ino", BOARDS, opener=opener)
+    assert report.ok is True
+    assert all("touch-fw-3" in r.detail for r in report.results)
+    assert len(handles) == 2
+
+
+def test_verify_fails_on_unparseable_version(tmp_path: Path):
+    def opener(port: str) -> FakeEsp32Serial:
+        return ReadySerial(version_reply="ERR unknown command")
+
+    report, _ = flash(tmp_path / "sketch.ino", BOARDS, opener=opener)
+    assert report.ok is False
+    assert [r.verified for r in report.results] == [False, False]

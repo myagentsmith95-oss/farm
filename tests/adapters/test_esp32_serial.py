@@ -307,6 +307,12 @@ def test_encode_command_rejects_newline_at_protocol_boundary():
         encode_command({"name": "raw", "line": "PING\nREADY"})
 
 
+@pytest.mark.parametrize("count", [None, "abc", 0, 33])
+def test_encode_key_rejects_bad_count(count):
+    with pytest.raises(ValueError, match="count"):
+        encode_command({"name": "key", "code": "DEL", "count": count})
+
+
 def test_text_constants_match_firmware_charset_and_line_budget():
     assert set("abcXYZ019 -=,.") <= TEXT_CHARSET
     assert "@" not in TEXT_CHARSET

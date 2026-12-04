@@ -74,7 +74,17 @@ def _encode_unchecked(command: Mapping[str, Any]) -> str:
             for key in ("x1", "y1", "x2", "y2", "ms")
         )
     if name == "key":
-        count = int(command.get("count", 1))
+        raw_count = command.get("count", 1)
+        if (
+            isinstance(raw_count, bool)
+            or (isinstance(raw_count, float))
+            or (isinstance(raw_count, str) and not raw_count.isdigit())
+        ):
+            raise ValueError(f"KEY count must be an integer 1..32, got {raw_count!r}")
+        try:
+            count = int(raw_count)
+        except (TypeError, ValueError):
+            raise ValueError(f"KEY count must be an integer 1..32, got {raw_count!r}")
         if not 1 <= count <= 32:
             raise ValueError(f"KEY count must be 1..32, got {count}")
         if count == 1:
