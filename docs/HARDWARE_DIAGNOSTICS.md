@@ -95,6 +95,12 @@ must re-sync the coordinate space before injecting touch.
   board transmitted; whether the phone obeyed depends on hidden state. If a
   step's purpose is setting up, its tools come from the proven list; if its
   purpose is testing, capture the result and expect it to fail.
+- To go back, use the nav-bar Back tap (`TAP 380 990` under `RES 494 1019`),
+  never `KEY BACK`: on 4 December the tap popped history (`"weather Tallinnhi"`
+  → `"weather Tallinn"`) on seat 2 while `KEY BACK` answered `DONE` three times
+  with zero visible change. Consumer AC Back (0x224) is evidently not identical
+  to the system's back action on this launcher; the key stays a feature under
+  test.
 - In any unclear situation the default recovery is: nav-Home tap, a short wait
   for the whole hardware path to warm up (HDMI re-lock, capture pipeline
   settle, phone display pipeline), then a screenshot to confirm — only then
