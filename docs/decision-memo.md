@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.49
-**Supersedes:** ADF-DEC-V1.48 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.50
+**Supersedes:** ADF-DEC-V1.49 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -86,6 +86,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C71 | Fixed the silent keyboard failure from `docs/KEYBOARD_HID_FINDINGS.md`: the hand-rolled keyboard collection (report ID 1 in the shared digitizer descriptor) enumerated and bound a layout but Android delivered no key events — first as written, then again after adding the standard LED OUTPUT block. The keyboard collection was removed from the custom descriptor and replaced with the proven Arduino `USBHIDKeyboard` class (owns report ID 1); touch (IDs 2-3) and consumer (ID 4) stay custom and `KEY HOME` still works. `KEY ENTER/DEL` use press/release, `TEXT` uses `Keyboard.write()` after `asciiKey` validation so `ERR bad text` semantics hold. Both seats reflashed, 37/37 vectors on both, and `TEXT hello world` visibly typed on both phones. | ch. 4A, §15, O8 | settled |
 | C72 | Counted key repeat: `Key` gains optional `count` (1..32, default 1) so single delete is `KEY DEL` and multi delete is one atomic `KEY DEL n`. Encoder omits the count when 1 (existing vectors unchanged); firmware parses `KEY <NAME> [count]` with `sscanf(c + 4, "%15s %d")`, rejects 0 and >32 with `ERR out of range`, and loops the press atomically. Three new vectors (`key_del_x5`, `key_del_zero`, `key_del_too_many`); 40 total. The Maa adapter will map one counted action to N `press_key(67)` calls when W6 lands. | ch. 4A, §15, O8 | settled |
 | C73 | Corrected §15/O8 status to match verified reality (review item #1): O8 now records 40/40 vectors and the physically verified items (taps land, HOME, TEXT, counted DEL on both phones); §15 checklist gains a dated verification note. BACK/ENTER report DONE without confirmed visible effect; rotations, recents macro, zero-reset soak, watchdog/STOP remain open. | §15, O8 | settled |
+| C74 | Doc drift corrected to 40/40 (ARCH table, runbook + protocol histories, runner docstring, findings §7) and the counted-DEL STOP constraint recorded: repeats are atomic and uninterruptible, `perform()` adds no extra deadline for keys — the STOP design must decide interruptible vs uninterruptible units. | §15, O8 | settled |
 
 **Open items carried forward**
 

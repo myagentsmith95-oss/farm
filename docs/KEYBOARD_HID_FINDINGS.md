@@ -119,7 +119,8 @@ other. `KEY HOME` still works. The on-screen-keyboard toggle was left as found.
 
 ## 7. State after the fix
 
-- Both seats run the same firmware from `main`; both pass 37/37 golden vectors.
+- Both seats run the same firmware from `main`; both pass 40/40 golden vectors
+  (37/37 at the keyboard-fix verification, 40/40 after counted `KEY DEL n`).
 - No repository files were changed by the investigation itself.
 - `KEYBOARD_HID_FINDINGS.md` is the durable record of the steps and results.
 - Next step: implement the keyboard HID fix, then complete the §15 physical
