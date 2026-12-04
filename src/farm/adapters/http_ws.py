@@ -1,11 +1,14 @@
 """HTTP + WebSocket console adapter. The third-party web stack lives here only.
 
-Pure view: reads frames from per-seat pumps and serves them to browsers. Never
-touches input, devices, or the event log as a writer.
+Pure view: reads frames from per-seat pumps and action events from the log,
+and serves them to browsers. Never touches input, devices, or the log as
+a writer (the single writer lives elsewhere).
 """
 from __future__ import annotations
 
+import asyncio
 import queue
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -14,10 +17,14 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
 
+from farm.console.overlay import recent_actions
 from farm.console.stream import SeatStream
+from farm.contracts.event_log import EventLog
 from farm.contracts.frame import Frame
 
 VIEWS_DIR = Path(__file__).resolve().parent.parent / "console" / "views"
+POLL_S = 0.05
+ACTION_WINDOW_MS = 2000.0
 
 
 def seat_summary(stream: SeatStream) -> dict[str, object]:
@@ -29,8 +36,14 @@ def seat_summary(stream: SeatStream) -> dict[str, object]:
     }
 
 
-def create_app(streams: Mapping[str, SeatStream]) -> FastAPI:
-    """Build the console app over already-constructed seat streams."""
+def create_app(
+    streams: Mapping[str, SeatStream], event_log: EventLog | None = None
+) -> FastAPI:
+    """Build the console app over already-constructed seat streams.
+
+    When `event_log` is given, each seat socket also forwards fresh
+    `action.performed` events as JSON draw commands (the input overlay).
+    """
     templates = Environment(loader=FileSystemLoader(VIEWS_DIR / "templates"))
     app = FastAPI(title="farm-console")
     app.mount("/static", StaticFiles(directory=VIEWS_DIR / "static"), name="static")
@@ -61,13 +74,23 @@ def create_app(streams: Mapping[str, SeatStream]) -> FastAPI:
             return
         await websocket.accept()
         subscriber = stream.subscribe()
+        last_seq = 0
         try:
             while True:
-                try:
-                    frame = await _next_frame(subscriber)
-                except queue.Empty:
-                    continue
-                await websocket.send_bytes(frame.data)
+                latest = _drain(subscriber)
+                if latest is not None:
+                    await websocket.send_bytes(latest.data)
+                if event_log is not None:
+                    commands, last_seq = recent_actions(
+                        event_log,
+                        last_seq,
+                        now_ns=time.monotonic_ns(),
+                        window_ms=ACTION_WINDOW_MS,
+                        device_id=seat_id,
+                    )
+                    for command in commands:
+                        await websocket.send_json(command)
+                await asyncio.sleep(POLL_S)
         except WebSocketDisconnect:
             pass
         finally:
@@ -76,8 +99,11 @@ def create_app(streams: Mapping[str, SeatStream]) -> FastAPI:
     return app
 
 
-async def _next_frame(subscriber: queue.Queue[Frame]) -> Frame:
-    import asyncio
-
-    loop = asyncio.get_running_loop()
-    return await loop.run_in_executor(None, subscriber.get, True, 30.0)
+def _drain(subscriber: queue.Queue[Frame]) -> Frame | None:
+    """Newest queued frame, dropping backlog so a slow viewer stays live."""
+    latest: Frame | None = None
+    while True:
+        try:
+            latest = subscriber.get_nowait()
+        except queue.Empty:
+            return latest
