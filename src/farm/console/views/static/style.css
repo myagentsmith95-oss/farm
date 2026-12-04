@@ -5,6 +5,7 @@ a { color: #7db3ff; }
 #overlay, canvas.overlay { position: absolute; top: 0; left: 0; max-width: 95vw; height: auto; pointer-events: none; }
 #stage { position: relative; display: inline-block; }
 .tile { display: inline-block; vertical-align: top; margin: 0 1.5em 1.5em 0; }
+.tile canvas.video, .tile canvas.overlay { height: 72vh; width: auto; max-width: none; }
 .dot-live { color: #4f4; }
 .dot-idle { color: #888; }
 .dot-nosignal { color: #f44; }
