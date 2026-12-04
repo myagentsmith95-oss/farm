@@ -37,7 +37,7 @@ Two streams, one WebSocket per watched seat, composited in the browser. The cons
                                         │  JPEG Frame (cropped active area)
                                         ▼
                               ┌───────────────────────┐
-                              │  Frame pump (console)  │  capped fps, on-demand
+                              │  Frame pump (console)  │  capped fps, always-on (idle rate unwatched)
                               └───────────┬───────────┘
                                           │ binary JPEG (WebSocket)
                                           ▼
@@ -74,7 +74,7 @@ Layering (enforced by import-linter): `testing → adapters → console → runn
 | New file | Layer | Responsibility | Third-party |
 |---|---|---|---|
 | `adapters/http_ws.py` | adapters | FastAPI app + uvicorn server + WebSocket plumbing; registers console handlers | fastapi, uvicorn, websockets, jinja2 |
-| `console/stream.py` | console | Per-seat **frame pump** (drives `refresh()`, capped fps, on-demand subscribe/unsubscribe, fan-out to WS clients), event tail (`EventLog.since`), no-signal/stale handling | — (contracts only) |
+| `console/stream.py` | console | Per-seat **frame pump** (drives `refresh()`, capped fps, always-on with idle rate, subscribe/unsubscribe only tap the fan-out), event tail (`EventLog.since`), no-signal/stale handling | — (contracts only) |
 | `console/overlay.py` | console | Format recent `action.performed` events → normalized draw commands for the browser | — |
 | `console/views/` | console | Jinja2 page (seat grid + focus view) + static JS/CSS (WS client, canvas video + overlay, HUD) | — |
 | `control/input_router.py` | control | Minimal **action observer**: wrap `InputBackend.perform`, on success emit `action.performed` to the injected `EventLog`; lease check hook (stub until supervisor) | — |

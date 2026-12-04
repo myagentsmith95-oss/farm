@@ -1,10 +1,11 @@
 """One watched seat: frame pump with subscriber fan-out.
 
-The pump is the sole driver of the capture source while streaming: the first
-subscriber starts the grab loop, the last unsubscribe stops it. A slow viewer
-never blocks the pump — each subscriber has a bounded queue and the oldest
-frame is dropped when it fills. Refresh errors (signal loss) are recorded in
-`last_error` and retried; they never kill the pump thread.
+The pump runs continuously once started: full rate while watched, idle rate
+with no viewers, so the HDMI link stays hot and the LIVE/DARK signal is
+always fresh. A slow viewer never blocks the pump — each subscriber has a
+bounded queue and the oldest frame is dropped when it fills. Refresh errors
+(signal loss) are recorded in `last_error` and retried; they never kill
+the pump thread.
 """
 from __future__ import annotations
 
@@ -23,15 +24,19 @@ class SeatStream:
         refresh: Callable[[], Frame],
         *,
         fps: float = 10.0,
+        idle_fps: float = 1.0,
         queue_size: int = 8,
     ) -> None:
         if fps <= 0:
             raise ValueError(f"fps must be positive, got {fps}")
+        if idle_fps <= 0:
+            raise ValueError(f"idle_fps must be positive, got {idle_fps}")
         if queue_size < 1:
             raise ValueError(f"queue_size must be at least 1, got {queue_size}")
         self._seat_id = seat_id
         self._refresh = refresh
         self._interval = 1.0 / fps
+        self._idle_interval = 1.0 / idle_fps
         self._queue_size = queue_size
         self._lock = threading.Lock()
         self._subscribers: set[queue.Queue[Frame]] = set()
@@ -78,27 +83,30 @@ class SeatStream:
                 return "NO_SIGNAL"
             return "LIVE" if self._subscribers else "IDLE"
 
+    def start(self) -> None:
+        """Start the pump. It then runs continuously — full rate while watched,
+        idle rate with no subscribers — so the HDMI link stays hot and the
+        LIVE/DARK signal is always fresh. Idempotent."""
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._running = True
+            self._thread = threading.Thread(
+                target=self._loop, daemon=True, name=f"pump-{self._seat_id}"
+            )
+            self._thread.start()
+
     def subscribe(self) -> queue.Queue[Frame]:
-        """Start the pump on first subscriber; returns a queue of frames."""
+        """Tap into the running pump; returns a queue of frames."""
         subscriber: queue.Queue[Frame] = queue.Queue(maxsize=self._queue_size)
         with self._lock:
             self._subscribers.add(subscriber)
-            if self._thread is None or not self._thread.is_alive():
-                self._running = True
-                self._thread = threading.Thread(
-                    target=self._loop, daemon=True, name=f"pump-{self._seat_id}"
-                )
-                self._thread.start()
         return subscriber
 
     def unsubscribe(self, subscriber: queue.Queue[Frame]) -> None:
+        """Detach a viewer. The pump keeps running at idle rate."""
         with self._lock:
             self._subscribers.discard(subscriber)
-            stop = not self._subscribers
-            if stop:
-                self._running = False
-        if stop and self._thread is not None:
-            self._thread.join(timeout=2.0)
 
     def close(self) -> None:
         """Stop the pump. Safe to call more than once."""
@@ -135,5 +143,7 @@ class SeatStream:
                                 pass
                             else:
                                 self._dropped += 1
+            with self._lock:
+                interval = self._interval if self._subscribers else self._idle_interval
             elapsed = time.monotonic() - started
-            time.sleep(max(0.0, self._interval - elapsed))
+            time.sleep(max(0.0, interval - elapsed))

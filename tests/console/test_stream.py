@@ -41,7 +41,7 @@ def drain(q: queue.Queue, timeout: float = 2.0) -> Frame:
     return q.get(timeout=timeout)
 
 
-def test_no_subscribers_means_no_refresh_calls():
+def test_no_start_means_no_refresh_calls():
     calls = []
 
     def _refresh() -> Frame:
@@ -54,8 +54,35 @@ def test_no_subscribers_means_no_refresh_calls():
     stream.close()
 
 
+def test_started_pump_runs_at_idle_without_subscribers():
+    stream = SeatStream("s1", cycling(1), fps=50.0, idle_fps=20.0)
+    stream.start()
+    try:
+        assert stream.subscriber_count == 0
+        deadline = time.monotonic() + 2.0
+        while stream.frames_sent < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert stream.frames_sent >= 2
+        assert stream.status == "IDLE"
+    finally:
+        stream.close()
+
+
+def test_start_is_idempotent():
+    stream = SeatStream("s1", cycling(1), fps=50.0)
+    stream.start()
+    stream.start()
+    q = stream.subscribe()
+    try:
+        assert drain(q) is not None
+    finally:
+        stream.unsubscribe(q)
+        stream.close()
+
+
 def test_first_subscribe_starts_pump_and_fans_out():
     stream = SeatStream("s1", cycling(9), fps=50.0)
+    stream.start()
     a = stream.subscribe()
     b = stream.subscribe()
     try:
@@ -69,26 +96,28 @@ def test_first_subscribe_starts_pump_and_fans_out():
         stream.close()
 
 
-def test_last_unsubscribe_stops_pump():
-    count = 0
-
-    def _refresh() -> Frame:
-        nonlocal count
-        count += 1
-        return jpeg_frame(1, count)
-
-    stream = SeatStream("s1", _refresh, fps=50.0)
+def test_unsubscribe_leaves_idle_pump_running():
+    stream = SeatStream("s1", cycling(1), fps=50.0, idle_fps=50.0)
+    stream.start()
     q = stream.subscribe()
-    drain(q)
-    before = count
-    stream.unsubscribe(q)
-    time.sleep(0.1)
-    assert count == before
+    try:
+        assert drain(q) is not None
+        before = stream.frames_sent
+    finally:
+        stream.unsubscribe(q)
+    assert stream.subscriber_count == 0
+    deadline = time.monotonic() + 2.0
+    while stream.frames_sent == before and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert stream.frames_sent > before
+    with pytest.raises(queue.Empty):
+        q.get_nowait()
     stream.close()
 
 
 def test_fps_cap_is_honored():
     stream = SeatStream("s1", cycling(7), fps=5.0)
+    stream.start()
     q = stream.subscribe()
     try:
         start = time.monotonic()
@@ -110,6 +139,7 @@ def test_refresh_errors_do_not_kill_pump():
         return jpeg_frame(3, 99)
 
     stream = SeatStream("s1", _refresh, fps=50.0)
+    stream.start()
     q = stream.subscribe()
     try:
         time.sleep(0.1)
@@ -125,6 +155,7 @@ def test_refresh_errors_do_not_kill_pump():
 
 def test_slow_subscriber_does_not_block_pump():
     stream = SeatStream("s1", cycling(5), fps=50.0, queue_size=2)
+    stream.start()
     q = stream.subscribe()
     try:
         time.sleep(0.15)
@@ -147,3 +178,10 @@ def test_close_is_idempotent():
     stream = SeatStream("s1", cycling(1))
     stream.close()
     stream.close()
+
+
+def test_invalid_idle_fps_rejected():
+    with pytest.raises(ValueError):
+        SeatStream("s1", cycling(1), idle_fps=0)
+    with pytest.raises(ValueError):
+        SeatStream("s1", cycling(1), idle_fps=-1.0)
