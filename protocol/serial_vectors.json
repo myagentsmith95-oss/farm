@@ -580,7 +580,7 @@
         "line": "VERSION"
       },
       "host": "VERSION",
-      "board": "OK touch-fw-3 serial_v1",
+      "board": "OK touch-fw-3.1 serial_v1",
       "note": "firmware + protocol identity at handshake (O6)"
     },
     {
@@ -593,7 +593,7 @@
         "name": "boot"
       },
       "host": null,
-      "board": "BOOT touch-fw-3 reset=POWERON",
+      "board": "BOOT touch-fw-3.1 reset=POWERON",
       "note": "board-initiated on every restart; reset token varies (POWERON/SW_CPU/BROWNOUT/watchdog...). The runner passes this case by observing NO unexpected BOOT, not by matching this string; an unexpected BOOT means a reset"
     }
   ]

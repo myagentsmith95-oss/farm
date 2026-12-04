@@ -63,7 +63,7 @@ class Key(_Action):
     count: Annotated[int, Field(ge=1, le=32)] = 1
 
 
-# The HID keyboard in touch-fw-3 uses a US layout with this exact subset.
+# The HID keyboard in touch-fw-3.1 uses a US layout with this exact subset.
 # Kept here as the single rulebook so host validation, vectors and docs agree.
 TEXT_CHARSET = frozenset(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -=,."

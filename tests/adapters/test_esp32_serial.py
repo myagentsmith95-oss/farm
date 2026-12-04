@@ -48,7 +48,7 @@ class ResponsiveSerial(FakeEsp32Serial):
             if self.pings > self.pings_before_ready:
                 self.feed("READY")
         elif data == b"VERSION\n":
-            self.feed("OK touch-fw-3 serial_v1")
+            self.feed("OK touch-fw-3.1 serial_v1")
         elif data.startswith(b"RES "):
             self.feed("OK")
         elif (
@@ -64,7 +64,7 @@ class ResponsiveSerial(FakeEsp32Serial):
 class VersionSerial(FakeEsp32Serial):
     """Answers PING and VERSION with a configurable identity banner."""
 
-    def __init__(self, reply: str = "OK touch-fw-3 serial_v1") -> None:
+    def __init__(self, reply: str = "OK touch-fw-3.1 serial_v1") -> None:
         super().__init__()
         self.reply = reply
 
@@ -84,7 +84,7 @@ class RebootingSerial(FakeEsp32Serial):
             self.feed("BOOT touch-fw-2")
             self.feed("READY")
         elif data == b"VERSION\n":
-            self.feed("OK touch-fw-3 serial_v1")
+            self.feed("OK touch-fw-3.1 serial_v1")
         elif data.startswith(b"RES "):
             self.feed("OK")
         return result
@@ -168,7 +168,7 @@ def test_handshake_and_resolution_use_lockstep_replies():
     backend = Esp32SerialBackend(serial, width=494, height=1019, timeout_s=0.05)
     backend.handshake()
     assert serial.sent == [b"PING\n", b"VERSION\n"]
-    assert backend.firmware_version == "touch-fw-3"
+    assert backend.firmware_version == "touch-fw-3.1"
     assert backend.protocol_version == "serial_v1"
     assert backend.version_mismatch is None
 

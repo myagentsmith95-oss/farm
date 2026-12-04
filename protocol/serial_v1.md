@@ -20,7 +20,7 @@ encoder and on the firmware. Hardware facts come from `docs/ARCHITECTURE.md` §�
 | Host → board | Board → host | Meaning |
 |---|---|---|
 | `PING` | `READY` | Handshake. Repeat until READY; also covers a board still booting. |
-| `VERSION` | `OK <fw> <protocol>` | Identity at handshake, e.g. `OK touch-fw-3 serial_v1`. |
+| `VERSION` | `OK <fw> <protocol>` | Identity at handshake, e.g. `OK touch-fw-3.1 serial_v1`. |
 | `RES <w> <h>` | `OK` / `ERR bad resolution` | Declare the coordinate space, 1..65535 per axis. |
 | `TAP <x> <y> [hold]` | `DONE` / `ERR ...` | hold defaults to 200 ms, valid 20..5000. |
 | `SWIPE <x1> <y1> <x2> <y2> <ms>` | `DONE` / `ERR ...` | `ms` valid 16..10000. Straight line only. |
@@ -29,7 +29,7 @@ encoder and on the firmware. Hardware facts come from `docs/ARCHITECTURE.md` §�
 
 Board-initiated lines:
 
-- `BOOT <name> reset=<token>` on **every** restart. `touch-fw-3` reads
+- `BOOT <name> reset=<token>` on **every** restart. `touch-fw-3.1` reads
   `rtc_get_reset_reason(0)` and emits a compact token (`POWERON`, `SW_CPU`,
   `BROWNOUT`, watchdog variants, `UNKNOWN`), so a crash, a brownout and a deliberate
   recovery can be told apart. An unexpected `BOOT` during a session still means the

@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.51
-**Supersedes:** ADF-DEC-V1.50 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.52
+**Supersedes:** ADF-DEC-V1.51 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -88,6 +88,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C73 | Corrected §15/O8 status to match verified reality (review item #1): O8 now records 40/40 vectors and the physically verified items (taps land, HOME, TEXT, counted DEL on both phones); §15 checklist gains a dated verification note. BACK/ENTER report DONE without confirmed visible effect; rotations, recents macro, zero-reset soak, watchdog/STOP remain open. | §15, O8 | settled |
 | C74 | Doc drift corrected to 40/40 (ARCH table, runbook + protocol histories, runner docstring, findings §7) and the counted-DEL STOP constraint recorded: repeats are atomic and uninterruptible, `perform()` adds no extra deadline for keys — the STOP design must decide interruptible vs uninterruptible units. | §15, O8 | settled |
 | C75 | Review trivia fixed: `encode_command` normalizes every bad KEY count (None, non-numeric, out-of-range) to `ValueError`; flash `_verify` now checks the VERSION banner shape and records firmware identity in the result detail (fails closed on missing/malformed reply); flash log records sketch name + SHA with an ephemeral-build marker instead of a dead temp path. | ch. 4A, review-v5 #4/#7 | settled |
+| C76 | Firmware to touch-fw-3.1: the name now distinguishes post-keyboard-fix builds (item #2). Same PR propagates `Keyboard.press/release` results so a failed USB send answers `ERR` instead of `DONE` (#5), calls `releaseAll()` after KEY/TEXT so no modifier sticks (#9), and drops the dead `asciiKey` modifier param (validation-only table). 40 vectors unchanged in count; version/boot vectors follow the new name. | ch. 4A, O8 | settled |
 
 **Open items carried forward**
 
