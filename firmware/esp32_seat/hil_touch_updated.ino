@@ -24,7 +24,7 @@
 #include <string.h>
 #include <stdio.h>
 
-#define FW_NAME     "touch-fw-3"
+#define FW_NAME     "touch-fw-3.1"
 #define PROTO_NAME  "serial_v1"
 #define MAX_FINGERS 2
 // NOTE: report ID 1 belongs to the standard USBHIDKeyboard device. This
@@ -129,11 +129,13 @@ bool sendKeyChar(char c) {
 }
 
 bool sendKeySpecial(uint8_t arduinoKey) {
-  Keyboard.press(arduinoKey);
+  // press/release return nonzero on success; propagate so a failed send
+  // surfaces as ERR instead of DONE (review item #5).
+  bool ok = Keyboard.press(arduinoKey) > 0;
   delay(30);
-  Keyboard.release(arduinoKey);
+  ok = Keyboard.release(arduinoKey) > 0 && ok;
   delay(15);
-  return true;
+  return ok;
 }
 
 bool sendConsumer(uint16_t usage) {
@@ -147,10 +149,12 @@ bool sendConsumer(uint16_t usage) {
 }
 
 // US-layout ASCII mapped to keyboard HID usage codes. Returns 0 for unsupported.
-uint8_t asciiKey(char c, uint8_t* modifier) {
-  *modifier = 0;
+// Validation-only: the actual typing goes through Keyboard.write(), which owns
+// shift handling. No modifier out-param — a stuck modifier must never survive
+// a command, so callers releaseAll() instead.
+uint8_t asciiKey(char c) {
   if (c >= 'a' && c <= 'z') return 0x04 + (c - 'a');
-  if (c >= 'A' && c <= 'Z') { *modifier = 0x02; return 0x04 + (c - 'A'); }
+  if (c >= 'A' && c <= 'Z') return 0x04 + (c - 'A');
   if (c >= '1' && c <= '9') return 0x1E + (c - '1');
   if (c == '0') return 0x27;
   if (c == ' ') return 0x2C;
@@ -296,6 +300,8 @@ void processCommand(const char* c) {
     } else if (strcmp(keyName, "DEL") == 0) {
       for (int i = 0; i < keyCount && ok; i++) ok = sendKeySpecial(KEY_BACKSPACE);
     } else { Serial0.println("ERR unknown key"); return; }
+    // Never leave a modifier or key stuck if a repeat failed mid-loop.
+    Keyboard.releaseAll();
     Serial0.println(ok ? "DONE" : "ERR usb send failed");
     return;
   }
@@ -309,8 +315,7 @@ void processCommand(const char* c) {
     // Validate against the host contract charset first; Keyboard.write would
     // silently drop unmapped chars. asciiKey is the shared table.
     for (const char* q = p; *q; q++) {
-      uint8_t modifier = 0;
-      if (asciiKey((unsigned char)*q, &modifier) == 0) {
+      if (asciiKey((unsigned char)*q) == 0) {
         Serial0.println("ERR bad text");
         return;
       }
@@ -319,6 +324,8 @@ void processCommand(const char* c) {
     for (; *p; p++) {
       if (!sendKeyChar(*p)) ok = false;
     }
+    // Never leave a modifier stuck if a character failed mid-string.
+    Keyboard.releaseAll();
     Serial0.println(ok ? "DONE" : "ERR usb send failed");
     return;
   }

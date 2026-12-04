@@ -59,7 +59,7 @@ class RecordingRunner:
 
 
 class ReadySerial(FakeEsp32Serial):
-    def __init__(self, *, answer: bool = True, version_reply: str = "OK touch-fw-3 serial_v1") -> None:
+    def __init__(self, *, answer: bool = True, version_reply: str = "OK touch-fw-3.1 serial_v1") -> None:
         super().__init__()
         self.answer = answer
         self.version_reply = version_reply
@@ -201,7 +201,7 @@ def test_verify_records_firmware_identity(tmp_path: Path):
     opener, handles = make_opener()
     report, _ = flash(tmp_path / "sketch.ino", BOARDS, opener=opener)
     assert report.ok is True
-    assert all("touch-fw-3" in r.detail for r in report.results)
+    assert all("touch-fw-3.1" in r.detail for r in report.results)
     assert len(handles) == 2
 
 
