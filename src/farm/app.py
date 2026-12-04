@@ -123,7 +123,11 @@ def build_rig(args: argparse.Namespace) -> Rig:
     width, height = (int(v) for v in args.resolution)
     if args.sim:
         observer = ActionObserver(FakeInputBackend(), rig.log, device_id="sim-0")
-        rig.streams["sim-0"] = SeatStream("sim-0", make_sim_refresh(), fps=args.fps)
+        rig.streams["sim-0"] = SeatStream(
+            "sim-0", make_sim_refresh(), fps=args.fps, idle_fps=args.idle_fps
+        )
+        rig.streams["sim-0"].start()
+        rig._teardown.append(rig.streams["sim-0"].close)
         _maybe_start_demo(rig, [(observer, args.demo if args.demo else 1.0)])
         return rig
     cards = {c.by_id: c for c in enumerate_capture_cards()}
@@ -136,7 +140,10 @@ def build_rig(args: argparse.Namespace) -> Rig:
         source = UvcCaptureSource(card.video_dev, crop=not args.raw)
         source.start()
         rig._teardown.append(source.close)
-        rig.streams[seat_id] = SeatStream(seat_id, source.refresh, fps=args.fps)
+        rig.streams[seat_id] = SeatStream(
+            seat_id, source.refresh, fps=args.fps, idle_fps=args.idle_fps
+        )
+        rig.streams[seat_id].start()
         rig._teardown.append(rig.streams[seat_id].close)
         rig.raw = bool(args.raw)
         if seat_id in serials:
@@ -199,9 +206,9 @@ def health_check(
     poll_s: float = 0.2,
 ) -> dict[str, str]:
     """Verify every seat's HDMI path before the session: subscribe, wait for a
-    first frame (LIVE) or a recorded failure (DARK), then unsubscribe so the
-    pumps stay on-demand. Deliberately check-only: the pump retries dark seats
-    whenever they are watched, and a close/reopen cycle is not offered because
+    first frame (LIVE) or a recorded failure (DARK), then unsubscribe so only
+    the idle pump keeps polling. Deliberately check-only: the pump retries
+    dark seats on its own, and a close/reopen cycle is not offered because
     the adapter treats closed as terminal and replugged nodes need
     re-resolution — neither justified without an observed case demanding it.
     Returns seat_id -> status."""
@@ -233,6 +240,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--fps", type=float, default=10.0)
+    parser.add_argument("--idle-fps", type=float, default=1.0,
+                        help="pump rate with no viewers: keeps HDMI hot")
     parser.add_argument("--seat", action="append", default=[], help="ID=VIDEO_DEV (repeatable)")
     parser.add_argument("--serial", action="append", default=[], help="ID=PORT, opt-in HID input (repeatable)")
     parser.add_argument("--resolution", nargs=2, type=int, default=[494, 1019], metavar=("W", "H"))

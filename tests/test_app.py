@@ -11,7 +11,7 @@ from tests.console.test_stream import jpeg_frame
 
 
 def make_args(**overrides):
-    base = dict(host="127.0.0.1", port=8123, fps=10.0, seat=[], sim=False,
+    base = dict(host="127.0.0.1", port=8123, fps=10.0, idle_fps=20.0, seat=[], sim=False,
                 serial=[], resolution=[494, 1019], demo=None, raw=False)
     base.update(overrides)
     return argparse.Namespace(**base)
@@ -88,7 +88,13 @@ def scripted_stream(seat_id, frames=None, fail=False):
 def test_health_check_does_not_reopen_or_leave_pumps_running():
     live = scripted_stream("s1", [jpeg_frame(9, 1), jpeg_frame(9, 2)])
     dark = scripted_stream("s2", fail=True)
-    status = health_check({"s1": live, "s2": dark}, timeout_s=2.0)
-    assert status == {"s1": "LIVE", "s2": "DARK"}
-    assert live.subscriber_count == 0
-    assert dark.subscriber_count == 0
+    live.start()
+    dark.start()
+    try:
+        status = health_check({"s1": live, "s2": dark}, timeout_s=2.0)
+        assert status == {"s1": "LIVE", "s2": "DARK"}
+        assert live.subscriber_count == 0
+        assert dark.subscriber_count == 0
+    finally:
+        live.close()
+        dark.close()

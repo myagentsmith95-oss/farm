@@ -15,7 +15,20 @@ def make_client(log=None, raw=False, frame=None) -> TestClient:
 
     refresh = cycling(9) if frame is None else scripted_frames(frame)
     streams = {"s1": SeatStream("s1", refresh, fps=50.0)}
+    streams["s1"].start()
+    _STARTED.append(streams["s1"])
     return TestClient(create_app(streams, event_log=log, raw=raw))
+
+
+_STARTED: list = []
+
+
+@pytest.fixture(autouse=True)
+def _stop_pumps():
+    yield
+    for stream in _STARTED:
+        stream.close()
+    _STARTED.clear()
 
 
 def scripted_frames(frame):
@@ -103,6 +116,12 @@ def test_websocket_raw_mode_maps_markers_to_full_frame():
     observer = ActionObserver(FakeInputBackend(), log, device_id="s1")
     with make_client(log, raw=True, frame=frame) as client:
         with client.websocket_connect("/ws/s1") as ws:
+            # Wait for the first full frame so the handler has an area to map
+            # through; only then inject the action.
+            for _ in range(50):
+                raw = ws.receive()
+                if "bytes" in raw:
+                    break
             observer.perform(Tap(x=0.5, y=0.5))
             message = None
             for _ in range(50):
