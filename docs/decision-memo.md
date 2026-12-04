@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.58
-**Supersedes:** ADF-DEC-V1.57 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.59
+**Supersedes:** ADF-DEC-V1.58 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -95,6 +95,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C80 | Proven-actuator rule in the runbook: setup steps may only use already-proven actuators, never the feature under test (precedent: `KEY HOME` as a navigation step moved one phone and not the other). `DONE` confirms transmission, not obedience. | ch. 8 | settled |
 | C81 | Standing recovery rule: any unclear situation -> nav-Home tap, short warm-up wait for the whole hardware path (HDMI re-lock, pipeline settle), then screenshot to confirm before proceeding. | ch. 8 | settled |
 | C82 | Pinned in the runbook: going back means the nav-bar Back tap (380, 990), never `KEY BACK` — same-seat A/B showed the tap popping history while the key answered `DONE` with no effect. AC Back (0x224) vs system back stays an open mapping question; the key is a feature under test, not a navigation tool. | ch. 8, §15 | settled |
+| C83 | Action→event path landed: `control/input_router.py` (`ActionObserver`, emits `action.performed` only on success) + `runner/event_log.py` (`InMemoryEventLog`, passes the event-log contract suite). First step of the streaming plan; no callers rewired yet, no new dependencies. | ch. 5, streaming plan ph.1 | settled |
 
 **Open items carried forward**
 
