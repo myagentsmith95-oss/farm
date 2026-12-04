@@ -8,7 +8,10 @@
 <body>
 <h1>Seat {{ seat_id }}</h1>
 <div id="hud">connecting…</div>
+<div id="stage">
 <canvas id="video"></canvas>
+<canvas id="overlay"></canvas>
+</div>
 <script>const SEAT_ID = {{ seat_id | tojson }};</script>
 <script src="/static/app.js"></script>
 </body>
