@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.67
-**Supersedes:** ADF-DEC-V1.66 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.68
+**Supersedes:** ADF-DEC-V1.67 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -104,6 +104,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C89 | Grid is a flex row: tiles share the row (`flex: 1 1 420px`), canvases scale by width so raw 16:9 tiles sit side by side at equal height; overlay canvas fills its stage so markers stay aligned. | ch. 5 | settled |
 | C90 | Glass-floor crop: `find_active_area` detects the backlight floor (`gray > 3`, pillarboxes measure pure 0, darkest glass 4+) instead of brightness coverage, so dark UI no longer amputates; served crop is the glass plus 8px margin, stable across content (both seats 509x1080 on the drawer). OLED true-black fullscreen remains a known blind spot (reads as no panel) — covered by the planned latch. | ch. 5 | settled |
 | C91 | Always-on pump: `SeatStream.start()` runs the loop continuously (full fps watched, `--idle-fps` 1.0 unwatched) so the HDMI link stays hot and LIVE/DARK is always fresh; subscribe/unsubscribe only tap the fan-out. Caught in test: sim rig leaked its pump thread (teardown abort) — now closed. | ch. 5 | settled |
+| C92 | Wake-on-DARK: `console/wake.py` `WakeOnDark` polls seat status and sends one `Key HOME` through the seat's own observer after 30 s of sustained `NO_SIGNAL` (tunable `--wake-grace`/`--wake-cooldown`, default 300 s cooldown); recovery clears state, failures retry after cooldown. Wired in `build_rig` for serial seats only; the wake lands in the event log like any injection. | ch. 5 | settled |
 
 **Open items carried forward**
 
