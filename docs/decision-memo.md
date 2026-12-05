@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.71
-**Supersedes:** ADF-DEC-V1.70 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.72
+**Supersedes:** ADF-DEC-V1.71 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -111,6 +111,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C96 | Per-seat geometry: `RES`/coordinate space belongs to the seat, not the farm. UVC seats sync `RES` to their measured crop, ADB seats use `wm size`; actions/overlay stay normalized 0..1 with per-backend conversion. The global `--resolution` flag is deprecated and dies with the third phone. Calibration rows were already per-seat; a new model just adds one. | ch. 8, C88 | settled |
 | C97 | One opener, many readers: V4L2 cards are single-open, so the always-on pump is the only process that opens them. Browser keeps its socket, verification/diagnostics tools move to a new `GET /frame/{seat}` snapshot endpoint (JPEG + geometry + timestamp), vision stays in-process off the pump. Ends the stop-the-server-to-capture freezes. The W4 runner-owned `CaptureHub` reuses the same fan-out. | ch. 5 | settled |
 | C98 | Third-phone (ADB) fit, analyzed Dec 2026, no code yet: seams already fit — `InputMode.ADB`, `MODE_ROLES[ADB]={PHONE}`, ADB-only `SeatSpec` validity (C31), `FrameSource.ADB_SCREENCAP`, per-backend normalized conversion, per-seat geometry (C96). Missing when W3 opens: `adapters/adb.py` (adbutils), phone discovery (udev has no PHONE role), app wiring (`--adb`, `wm size`, no firmware handshake), host `adb` binary, Wi-Fi ADB pairing story. First step is the O4 latency measurement, not the adapter. Blocked until W2 exit by standing decision. | ch. 2, W3 | settled |
+| C99 | Snapshot endpoint: `GET /frame/{seat}` serves the newest JPEG with geometry headers (`X-Frame-Width/Height/Area/Captured-Ns/Source`); 404 unknown seat, 503 no frame yet. Tools and vision pull pixels over HTTP instead of opening cards, so the pump stays the sole opener. Verified live: 200 + 64KB JPEG + correct headers, decodes to the served crop. | ch. 5 | settled |
 
 **Open items carried forward**
 

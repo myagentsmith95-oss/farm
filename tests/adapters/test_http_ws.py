@@ -99,6 +99,41 @@ def test_api_seats_reports_status():
         assert body["seats"][0]["id"] == "s1"
 
 
+def test_snapshot_serves_latest_frame_with_geometry():
+    import cv2
+    import numpy as np
+
+    from farm.contracts.frame import Frame, FrameSource
+
+    img = np.full((8, 8, 3), 9, dtype=np.uint8)
+    frame = Frame(width=1920, height=1080, captured_ns=1,
+                  source=FrameSource.UVC,
+                  data=cv2.imencode(".jpg", img)[1].tobytes(),
+                  area=(0, 0, 959, 1079))
+    with make_client(frame=frame) as client:
+        response = client.get("/frame/s1")
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "image/jpeg"
+        assert response.content[:2] == b"\xff\xd8"
+        assert response.headers["x-frame-width"] == "1920"
+        assert response.headers["x-frame-height"] == "1080"
+        assert response.headers["x-frame-area"] == "0,0,959,1079"
+
+
+def test_snapshot_unknown_seat_is_404():
+    with make_client() as client:
+        assert client.get("/frame/nope").status_code == 404
+
+
+def test_snapshot_without_frame_is_503():
+    from farm.adapters.http_ws import create_app
+    from farm.console.stream import SeatStream
+
+    streams = {"s1": SeatStream("s1", cycling(9), fps=50.0)}
+    with TestClient(create_app(streams)) as client:
+        assert client.get("/frame/s1").status_code == 503
+
+
 def test_websocket_raw_mode_maps_markers_to_full_frame():
     import json
 

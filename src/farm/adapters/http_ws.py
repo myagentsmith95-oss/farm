@@ -67,6 +67,30 @@ def create_app(
             return JSONResponse({"detail": "unknown seat"}, status_code=404)
         return HTMLResponse(templates.get_template("seat.html").render(seat_id=seat_id))
 
+    @app.get("/frame/{seat_id}")
+    def frame_snapshot(seat_id: str) -> Response:
+        """Newest frame as JPEG plus its geometry in headers.
+
+        The one-opener-many-readers seam: tools and vision pull pixels over
+        HTTP instead of opening the card themselves, so the pump stays the
+        sole V4L2 opener and the browser never freezes for a snapshot.
+        """
+        stream = streams.get(seat_id)
+        if stream is None:
+            return JSONResponse({"detail": "unknown seat"}, status_code=404)
+        frame = stream.latest
+        if frame is None:
+            return JSONResponse({"detail": "no frame yet"}, status_code=503)
+        headers = {
+            "X-Frame-Width": str(frame.width),
+            "X-Frame-Height": str(frame.height),
+            "X-Frame-Captured-Ns": str(frame.captured_ns),
+            "X-Frame-Source": frame.source.value,
+        }
+        if frame.area is not None:
+            headers["X-Frame-Area"] = ",".join(str(v) for v in frame.area)
+        return Response(content=frame.data, media_type="image/jpeg", headers=headers)
+
     @app.get("/api/seats")
     def api_seats() -> dict[str, object]:
         return {"seats": [seat_summary(s) for s in streams.values()]}
