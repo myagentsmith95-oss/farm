@@ -7,6 +7,7 @@ and `latest()` only judges freshness of the stored frame (never waits).
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 from typing import Any, cast
 
 import cv2
@@ -27,6 +28,13 @@ _RETRY_INTERVAL_S = 0.5
 _FLOOR = 3
 # Crop margin around the detected glass for scaler jitter (seats agree ±2px).
 _PAD = 8
+# Latch: vote-then-freeze the crop so transient content (OLED true black,
+# full-bright screens) cannot move it. A sustained shift still relatches,
+# so a replugged chain re-converges on its own.
+_LATCH_WINDOW = 20
+_RELATCH_AFTER = 10
+_AGREE_TOL = 8
+_FLOOR_FRAC = 0.02
 
 
 def is_color_bars(frame: Any) -> bool:
@@ -71,8 +79,29 @@ def pad_area(
     return (max(0, x0 - pad), max(0, y0 - pad), min(w - 1, x1 + pad), min(h - 1, y1 + pad))
 
 
+def _agrees(
+    area: tuple[int, int, int, int],
+    latch: tuple[int, int, int, int],
+    tol: int = _AGREE_TOL,
+) -> bool:
+    """True when a fresh detection is the latched rect within jitter."""
+    return all(abs(area[i] - latch[i]) <= tol for i in range(4))
+
+
+def _floor_present(frame: Any, area: tuple[int, int, int, int]) -> bool:
+    """True when the latched region holds panel light, not darkness.
+
+    Tells OLED-black content (backlight floor visible somewhere) apart from
+    a truly dark link (screen off). The detector is blind in the first case
+    but must stay silent in the second so DARK keeps meaning DARK.
+    """
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    x0, y0, x1, y1 = area
+    return bool((gray[y0 : y1 + 1, x0 : x1 + 1] > _FLOOR).mean() >= _FLOOR_FRAC)
+
+
 def stable_area(
-    areas: list[tuple[int, int, int, int] | None],
+    areas: Sequence[tuple[int, int, int, int] | None],
     tolerance: int = 8,
     min_samples: int = 3,
 ) -> tuple[int, int, int, int] | None:
@@ -126,6 +155,9 @@ class UvcCaptureSource:
         self._started = False
         self._closed = False
         self.area: tuple[int, int, int, int] | None = None
+        self._latched: tuple[int, int, int, int] | None = None
+        self._votes: list[tuple[int, int, int, int]] = []
+        self._disagree = 0
 
     def start(self) -> None:
         if self._closed:
@@ -170,19 +202,51 @@ class UvcCaptureSource:
             else:
                 area = find_active_area(frame)
                 if area is None:
+                    if self._latched is not None and _floor_present(frame, self._latched):
+                        return self._store(frame, self._latched)
                     reason = "no active area"
                 else:
-                    return self._store(frame, area)
+                    return self._store(frame, self._vote(area))
             if time.monotonic() >= deadline:
                 raise StaleFrame(reason)
             time.sleep(self.retry_interval_s)
 
-    def _store(self, frame: Any, area: tuple[int, int, int, int]) -> Frame:
-        self.area = area
+    def _vote(
+        self, area: tuple[int, int, int, int]
+    ) -> tuple[int, int, int, int]:
+        """Fold a fresh detection into the latch; returns the rect to serve.
+
+        Unlatched: accumulate votes until they stabilize, then freeze. Latched:
+        serve the frozen rect; sustained disagreement relatches so a changed
+        chain re-converges instead of serving a stale crop forever.
+        """
+        if self._latched is None:
+            self._votes.append(area)
+            self._votes = self._votes[-_LATCH_WINDOW:]
+            voted = stable_area(self._votes)
+            if voted is not None:
+                self._latched = voted
+                self._votes = []
+            return self._latched if self._latched is not None else area
+        if _agrees(area, self._latched):
+            self._disagree = 0
+            return self._latched
+        self._votes.append(area)
+        self._votes = self._votes[-_LATCH_WINDOW:]
+        self._disagree += 1
+        if self._disagree >= _RELATCH_AFTER:
+            self._latched = stable_area(self._votes) or area
+            self._votes = []
+            self._disagree = 0
+        return self._latched
+
+    def _store(self, frame: Any, rect: tuple[int, int, int, int]) -> Frame:
+        self.area = rect
         if self._crop:
-            # Serve the glass plus a small margin, not the bright blob: the
-            # rect is stable across content, so both seats render the same.
-            x0, y0, x1, y1 = pad_area(area)
+            # Serve the latched glass plus a small margin, not the bright
+            # blob: the rect is stable across content, so both seats render
+            # the same.
+            x0, y0, x1, y1 = pad_area(rect)
             pixels = frame[y0 : y1 + 1, x0 : x1 + 1]
             width, height = x1 - x0 + 1, y1 - y0 + 1
         else:
@@ -200,7 +264,7 @@ class UvcCaptureSource:
             captured_ns=time.monotonic_ns(),
             source=FrameSource.UVC,
             data=data.tobytes(),
-            area=area,
+            area=rect,
         )
         return self._latest
 

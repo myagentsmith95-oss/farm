@@ -214,3 +214,87 @@ def test_refresh_times_out_when_signal_never_appears():
         assert False, "expected StaleFrame"
     except Exception as exc:
         assert type(exc).__name__ == "StaleFrame"
+
+
+class ScriptedCap:
+    """Replays a script of frames, holding the last one."""
+
+    def __init__(self, frames):
+        self.frames = frames
+        self.index = 0
+
+    def read(self):
+        frame = self.frames[min(self.index, len(self.frames) - 1)]
+        self.index += 1
+        return True, frame
+
+
+def glass_frame(x0=713, y0=0, x1=1206, y1=1079, floor=8):
+    frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+    frame[y0 : y1 + 1, x0 : x1 + 1] = floor
+    frame[y0 + 40 : y0 + 80, x0 + 37 : x1 - 36] = 200
+    return frame
+
+
+def test_latch_freezes_crop_across_content_change():
+    from farm.adapters.uvc_cv2 import UvcCaptureSource
+
+    frames = [glass_frame()] * 4 + [glass_frame(800, 100, 1100, 900)] * 5
+    source = UvcCaptureSource("/dev/fake", signal_timeout_s=0.2,
+                              retry_interval_s=0.01, drain=1)
+    source._cap = ScriptedCap(frames)
+    source._started = True
+    dims = set()
+    for _ in range(9):
+        frame = source.refresh()
+        dims.add((frame.width, frame.height))
+    assert dims == {(510, 1080)}
+    assert source.area == (713, 0, 1206, 1079)
+
+
+def test_latch_serves_through_fullbright_blindness():
+    from farm.adapters.uvc_cv2 import UvcCaptureSource
+
+    frames = [glass_frame()] * 4 + [np.full((1080, 1920, 3), 200, dtype=np.uint8)] * 3
+    source = UvcCaptureSource("/dev/fake", signal_timeout_s=0.2,
+                              retry_interval_s=0.01, drain=1)
+    source._cap = ScriptedCap(frames)
+    source._started = True
+    for _ in range(4):
+        source.refresh()
+    for _ in range(3):
+        frame = source.refresh()
+        assert (frame.width, frame.height) == (510, 1080)
+
+
+def test_latch_still_reports_true_dark():
+    from farm.adapters.uvc_cv2 import UvcCaptureSource
+    from farm.contracts.errors import StaleFrame
+
+    frames = [glass_frame()] * 4 + [np.zeros((1080, 1920, 3), dtype=np.uint8)] * 2
+    source = UvcCaptureSource("/dev/fake", signal_timeout_s=0.05,
+                              retry_interval_s=0.01, drain=1)
+    source._cap = ScriptedCap(frames)
+    source._started = True
+    for _ in range(4):
+        source.refresh()
+    try:
+        source.refresh()
+        assert False, "expected StaleFrame"
+    except StaleFrame:
+        pass
+
+
+def test_sustained_shift_relatches():
+    from farm.adapters.uvc_cv2 import UvcCaptureSource
+
+    frames = [glass_frame()] * 4 + [glass_frame(800, 100, 1100, 900)] * 12
+    source = UvcCaptureSource("/dev/fake", signal_timeout_s=0.2,
+                              retry_interval_s=0.01, drain=1)
+    source._cap = ScriptedCap(frames)
+    source._started = True
+    last = None
+    for _ in range(16):
+        last = source.refresh()
+    assert (last.width, last.height) == (317, 817)
+    assert source.area == (800, 100, 1100, 900)
