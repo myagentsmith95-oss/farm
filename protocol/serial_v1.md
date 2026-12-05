@@ -20,16 +20,19 @@ encoder and on the firmware. Hardware facts come from `docs/ARCHITECTURE.md` §�
 | Host → board | Board → host | Meaning |
 |---|---|---|
 | `PING` | `READY` | Handshake. Repeat until READY; also covers a board still booting. |
-| `VERSION` | `OK <fw> <protocol>` | Identity at handshake, e.g. `OK touch-fw-3.1 serial_v1`. |
+| `VERSION` | `OK <fw> <protocol>` | Identity at handshake, e.g. `OK touch-fw-3.2 serial_v1`. |
 | `RES <w> <h>` | `OK` / `ERR bad resolution` | Declare the coordinate space, 1..65535 per axis. |
 | `TAP <x> <y> [hold]` | `DONE` / `ERR ...` | hold defaults to 200 ms, valid 20..5000. |
 | `SWIPE <x1> <y1> <x2> <y2> <ms>` | `DONE` / `ERR ...` | `ms` valid 16..10000. Straight line only. |
 | `KEY <NAME> [count]` | `DONE` / `ERR unknown key` / `ERR out of range` | HOME/BACK = consumer 0x223/0x224; ENTER/DEL = keyboard RETURN/BACKSPACE. Count defaults to 1, valid 1..32; repeats execute atomically with one reply. APP_SWITCH is not a HID key (D-7). |
 | `TEXT <payload>` | `DONE` / `ERR bad text` | US-layout keyboard. Charset: letters, digits, space, `-`, `=`, `,`, `.`; max 91 payload chars ("TEXT " + 91 = MAX_LINE 96). Spaces are typed via usage 0x2C; unsupported chars give `ERR bad text`. |
+| `PATH <x1> <y1> <x2> <y2> <ms> <hold>` | `DONE` / `ERR out of range` | Swipe, then hold the end point, then lift (e.g. recents: swipe up + hold). `ms` 16..10000, `hold` 0..5000. Touch-only; the board sends no keys. |
+| `HB` | `OK` | Heartbeat: proves the host is alive and resets the contact watchdog. |
+| `STOP` | `DONE` | Release every contact (touch + keys) now; no-op when idle. Not mid-gesture preemption: counted repeats stay atomic (C74) and the lockstep host cannot have a second command in flight — see §7. |
 
 Board-initiated lines:
 
-- `BOOT <name> reset=<token>` on **every** restart. `touch-fw-3.1` reads
+- `BOOT <name> reset=<token>` on **every** restart. `touch-fw-3.2` reads
   `rtc_get_reset_reason(0)` and emits a compact token (`POWERON`, `SW_CPU`,
   `BROWNOUT`, watchdog variants, `UNKNOWN`), so a crash, a brownout and a deliberate
   recovery can be told apart. An unexpected `BOOT` during a session still means the
@@ -123,16 +126,27 @@ The backend assumes a single caller; the supervisor must not drive one port from
 multiple threads. Normalized 1.0 maps to the crop size (one past the last pixel index),
 which the firmware clamps — harmless by design.
 
-## 7. Planned hardening [designed — not in the base]
+## 7. Hardening & extensions (shipped in touch-fw-3.2)
 
-- Heartbeat and watchdog release (architecture §5): 500 ms host heartbeat, 1500 ms
-  timeout, release contacts on loss.
-- `STOP` to cancel mid-action, action ids with dedup, explicit `BUSY`.
-  Design constraint (recorded Dec 2026): counted `KEY DEL n` (and any future
-  multi-press) executes atomically on the board with no host supervision — a
-  `STOP` arriving mid-loop cannot interrupt it in the current firmware, and
-  `perform()` adds no gesture-duration extension for keys. The STOP design must
-  either make repeats interruptible or define them as uninterruptible units.
-- Firmware/protocol version in the `BOOT`/`READY` banner (settles O6).
-- New commands: `PATH`, `KEY`, `TEXT`, consumer `HOME`/`BACK`, optional `PINCH`.
-- `docs/ARCHITECTURE.md` §15 acceptance checklist on a no-ADB phone.
+- Heartbeat and watchdog release: the host sends `HB` (any command resets the
+  1500 ms silence timer); if the link goes quiet while a contact is still down,
+  the board releases everything and logs `# WDOG release`. `setup()` also
+  releases on boot, so a reset mid-gesture cannot leave a stuck finger.
+  Unsolicited `#`-comment lines are skipped by the host's lockstep reader, so
+  the heartbeat never desynchronizes replies.
+- `STOP` releases all contacts (touch lift + `releaseAll`) and answers `DONE`;
+  a no-op when idle. This is the stuck/recovery path, not mid-gesture
+  preemption: counted `KEY DEL n` (and any future multi-press) executes
+  atomically on the board with no host supervision, and the lockstep host
+  cannot have a second command in flight — a `STOP` arriving mid-loop cannot
+  interrupt it in the current firmware (C74). Explicit `BUSY` plus true
+  preemption stay future work for the runner era.
+- Dedup is host-side at-most-once: strict lockstep (one command in flight),
+  no auto-retry (the host refuses work after a timeout until `recover()`
+  re-handshakes and re-sends `RES`), and stale-buffer drain on recovery. The
+  firmware executes each received line exactly once. Action IDs for a retrying
+  runner are future work (W4).
+- `PATH x1 y1 x2 y2 ms hold` swipes, holds the end point `hold` ms (0..5000),
+  then lifts — the recents-gesture shape.
+- Since the base: `KEY`, `TEXT`, consumer `HOME`/`BACK`, optional `PINCH`
+  (still open); version in the `BOOT` banner (settles O6).

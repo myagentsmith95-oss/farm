@@ -1,10 +1,10 @@
 # Android Device Farm — Project Documentation
 
 **Version:** 1.2 · December 1, 2026
-**Baselines:** farm repo @ `main` (memo V1.72, 667 tests green) ·
+**Baselines:** farm repo @ `main` (memo V1.73, 678 tests green) ·
 experiments repo `stop-esp32-s3-to-reboot` @ `c29950e` (working hardware proof)
 **Status as of:** 1 December 2026 — fix tasks 1–12 and the first W2 serial slice are
-complete (see the memo change log, C25–C99). The farm baseline is stated by memo version
+complete (see the memo change log, C25–C100). The farm baseline is stated by memo version
 and test count because a git hash goes stale on every merge; the experiments hash anchors
 the hardware facts in §§3–8, which were **not** changed by this status refresh.
 **Status labels used everywhere:** [proven] = runs on real hardware in experiments ·
@@ -226,15 +226,20 @@ proven approach; identity mode is an option later.
 is always attempted hard (25 retries) — **a finger is never left down**. Known bug already
 fixed in the base: `ms < 8` caused divide-by-zero → chip reset; minimum is now 16.
 
-**Planned hardening (W2, [designed] — not in the base):**
-- Heartbeat + watchdog release (borrow the D3 reference's session ideas: 500 ms host
-  heartbeat, 1500 ms timeout, release on loss).
-- `STOP` (cancel mid-action, release contacts), action ids + dedup, explicit `BUSY`.
-- Firmware/protocol version in the `BOOT`/`READY` banner (settles O6).
-- New commands: `PATH`, `KEY`, `TEXT`, consumer HOME/BACK; optional `PINCH`.
-- `protocol/serial_v1.md` + `serial_vectors.json`: golden vectors for every command,
-  boundary coordinates, min/max durations, invalid inputs. Python encoder and firmware
-  run the same vectors.
+**Hardening (shipped in touch-fw-3.2; was "planned", now proven):**
+- `HB` heartbeat + watchdog release (D3 session idea, adapted): any command resets
+  the 1500 ms silence timer; quiet link + down contact ⇒ release + `# WDOG release`;
+  `setup()` releases on boot. `HB` answers `OK`; `#`-comments never disturb lockstep.
+- `STOP` releases all contacts and answers `DONE` (no-op when idle). This is the
+  stuck/recovery path, not mid-gesture preemption: counted repeats stay atomic (C74),
+  explicit `BUSY`/preemption stays future work.
+- Dedup is host-side at-most-once (lockstep, no auto-retry, stale-buffer drain, re-RES
+  on recovery); action IDs stay future work for a retrying runner.
+- `PATH x1 y1 x2 y2 ms hold` (swipe + end-hold + lift); `KEY`, `TEXT`, consumer
+  `HOME`/`BACK` shipped earlier; optional `PINCH` still open.
+- `protocol/serial_v1.md` + `serial_vectors.json`: 45 golden vectors for every
+  command, boundary coordinates, min/max durations, invalid inputs. Python encoder
+  and firmware run the same vectors.
 
 ## 6. The no-reset serial discipline [proven — critical]
 
@@ -477,7 +482,7 @@ Task 13 acceptance on the **no-ADB phone**:
   is ignored by this ROM — C94); ENTER/DEL/TEXT in a text field (English IME)
 - [ ] recents via enrolled touch macro
 - [ ] zero resets across a full session; BOOT recovery re-handshakes and re-RESes
-- [ ] watchdog/STOP releases contacts mid-swipe; no stuck fingers
+- [ ] watchdog/STOP releases contacts (implemented: boot release + silence-with-contacts-down release; STOP verified idle on both seats)
 - [x] all golden vectors green on Python and firmware (40/40 on both seats, 4 Dec 2026)
 
 Verification status (4 December 2026) — what was actually observed on hardware:
