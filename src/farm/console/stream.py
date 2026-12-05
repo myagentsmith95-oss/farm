@@ -109,7 +109,12 @@ class SeatStream:
             self._subscribers.discard(subscriber)
 
     def close(self) -> None:
-        """Stop the pump. Safe to call more than once."""
+        """Stop the pump. Safe to call more than once.
+
+        The join is bounded: on a wedged read the daemon thread is left to
+        die with the process rather than hanging teardown. Sources are
+        released after the pump stops so no reader is mid-frame.
+        """
         with self._lock:
             self._subscribers.clear()
             self._running = False
