@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.70
-**Supersedes:** ADF-DEC-V1.69 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.71
+**Supersedes:** ADF-DEC-V1.70 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -107,6 +107,10 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C92 | Wake-on-DARK: `console/wake.py` `WakeOnDark` polls seat status and sends one `Key HOME` through the seat's own observer after 30 s of sustained `NO_SIGNAL` (tunable `--wake-grace`/`--wake-cooldown`, default 300 s cooldown); recovery clears state, failures retry after cooldown. Wired in `build_rig` for serial seats only; the wake lands in the event log like any injection. | ch. 5 | settled |
 | C93 | Latch: `UvcCaptureSource` vote-then-freezes the crop (`stable_area` over recent detections, 10-vote sustained shift relatches). A `None` detection with panel floor visible serves the latch (kills the OLED-black false DARK that would misfire wake-on-DARK); true dark still reports DARK. Verified live: both seats steady 510x1080. | ch. 5 | settled |
 | C94 | BACK key physically settled on both seats: `KEY BACK` (consumer 0x224) reports DONE but changes nothing (Play splash and drilled-in Connections submenu both unchanged); the on-screen `<-` tap returns correctly, so touch back works and only the HID mapping is ignored by this ROM. Nav-bar Back tap stays the proven actuator. ENTER still open. | ch. 4A, S15 | settled |
+| C95 | Vertical-only operation (owner decision Dec 2026): phones never rotate, so rotation/landscape support, per-rotation calibration and the §15 rotation items are dropped. One portrait calibration per phone model stands for the seat's life. | §15, ch. 8 | settled |
+| C96 | Per-seat geometry: `RES`/coordinate space belongs to the seat, not the farm. UVC seats sync `RES` to their measured crop, ADB seats use `wm size`; actions/overlay stay normalized 0..1 with per-backend conversion. The global `--resolution` flag is deprecated and dies with the third phone. Calibration rows were already per-seat; a new model just adds one. | ch. 8, C88 | settled |
+| C97 | One opener, many readers: V4L2 cards are single-open, so the always-on pump is the only process that opens them. Browser keeps its socket, verification/diagnostics tools move to a new `GET /frame/{seat}` snapshot endpoint (JPEG + geometry + timestamp), vision stays in-process off the pump. Ends the stop-the-server-to-capture freezes. The W4 runner-owned `CaptureHub` reuses the same fan-out. | ch. 5 | settled |
+| C98 | Third-phone (ADB) fit, analyzed Dec 2026, no code yet: seams already fit — `InputMode.ADB`, `MODE_ROLES[ADB]={PHONE}`, ADB-only `SeatSpec` validity (C31), `FrameSource.ADB_SCREENCAP`, per-backend normalized conversion, per-seat geometry (C96). Missing when W3 opens: `adapters/adb.py` (adbutils), phone discovery (udev has no PHONE role), app wiring (`--adb`, `wm size`, no firmware handshake), host `adb` binary, Wi-Fi ADB pairing story. First step is the O4 latency measurement, not the adapter. Blocked until W2 exit by standing decision. | ch. 2, W3 | settled |
 
 **Open items carried forward**
 
@@ -119,7 +123,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | O5 | Share of ADB-only seats among the fifty, and whether they ever also get an ESP32 and capture card as a fallback. | open |
 | O6 | Firmware/protocol versions at handshake are now reported by `VERSION` (C64); ADB screencap (C9) stays proposed until W3. Seat resolution and the profile store landed with C20. | open (ADB part only, W3) |
 | O7 | The dual-client test uses synthetic labelled frames; replace with recorded footage from target phones before the W5 probe (R9). | open, before W5 |
-| O8 | Task 13: heartbeat/STOP/dedup, PATH and the architecture §15 no-ADB acceptance checklist. Done: golden vectors (40/40 on both boards), flashing toolchain + N-board flash tool, version/reset-reason banner, composite KEY/TEXT + counted DEL firmware (C62–C65, C68, C71–C72). Physically verified on both phones: taps land, `KEY HOME` returns home, `TEXT hello world` types visibly, `KEY DEL 6` deletes visibly. Remaining: heartbeat/STOP/dedup, PATH, and the rest of §15 — all rotations, recents touch macro, zero-reset soak, watchdog/STOP. BACK/ENTER report DONE without a confirmed visible effect. Owner TBD, W2. | open, W2 |
+| O8 | Task 13: heartbeat/STOP/dedup, PATH and the architecture §15 no-ADB acceptance checklist. Done: golden vectors (40/40 on both boards), flashing toolchain + N-board flash tool, version/reset-reason banner, composite KEY/TEXT + counted DEL firmware (C62–C65, C68, C71–C72). Physically verified on both phones: taps land, `KEY HOME` returns home, `TEXT hello world` types visibly, `KEY DEL 6` deletes visibly. Remaining: heartbeat/STOP/dedup, PATH, and the rest of §15 — recents touch macro, zero-reset soak, watchdog/STOP (rotations dropped: vertical-only, C95). BACK/ENTER report DONE without a confirmed visible effect. Owner TBD, W2. | open, W2 |
 | O9 | No LICENSE file is committed by owner decision (22 November 2026). The farm and experiments repositories remain unlicensed until a choice is made; this is a known gap, not an oversight. | open, owner: user |
 | O10 | N5: document that `Frame.captured_ns` is host arrival time; measure content-to-input latency for ADB screencap (ties O4/R10). | open, W3 |
 | O11 | N6: lease-proxy locality note on the `LeaseManager` seam and a `worker_ipc.md` spec under C7 before the runner. | open, W4 |
