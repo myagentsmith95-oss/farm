@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.79
-**Supersedes:** ADF-DEC-V1.78 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.81
+**Supersedes:** ADF-DEC-V1.80 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -123,6 +123,8 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C108 | Firmware touch-fw-3.3 (review v6 F6/L14): contact tracking is tip-truthful (`contact_count` derived, never stored; failed hard lifts set an unconfirmed flag), so the watchdog only fires on a real stuck contact — verified on hardware: no `# WDOG` after clean gestures. Command shapes are strict (trailing garbage rejected); 51 golden vectors pass on both boards. 3.3 flashed to both seats, VERSION verified. | ch. 4A, review v6 | settled |
 | C109 | App wiring follow-ups (review v6 F7): per-seat RES syncs to the measured crop at startup (verified live: both seats synced to 494x1080), firmware identity + mismatch warnings printed per seat, `--strict-version` fails closed on mismatch. | ch. 5, review v6 | settled |
 | C110 | Review v6 L-item sweep: error-first health checks with a 25 s budget; failed wake attempts respect the full cooldown; `--demo` validated positive with duplicate-seat rejection; evidence `keep<1` clamps instead of deleting the run; `GET /frame` sends no-store + validates content-type/payload; seat list exposes `last_error`; Jinja autoescape on with text-node HUD; tool serial opens use the no-reset path with handshake+RES; uvicorn pinned; golden-vector docs updated to 51. Deferred: OLED latch already covers L4-class blindness; LICENSE stays absent (owner); `String` buffer kept (overflow guard suffices at 96 chars). | ch. 4A/5/8, review v6 | settled |
+| C111 | Auto-sync gated behind `--resync` (default off): syncing RES to the measured crop at every startup silently invalidated the calibrated 494x1019 tap vectors (6% vertical shift — caught live when nav taps stopped landing). Calibrated coordinates win until per-seat RES has its own config; `--resync` remains for future different-sized seats. | ch. 5, review v6 | settled |
+| C112 | Focus settle before typing: `tools/diagnose_topology.tap_then_type` taps to focus, waits 500 ms for the keyboard to raise, then sends TEXT. Verified live: full "maps" string lands with results listed. Caller-side fix; neither firmware nor backend changed. | ch. 8 | settled |
 
 **Open items carried forward**
 

@@ -188,3 +188,16 @@ def test_handshake_and_res_times_out_without_ready():
 
     serial = FakeSerial([])
     assert handshake_and_res(serial, 494, 1019, wait_s=0.05) is False
+
+
+def test_tap_then_type_waits_for_focus_before_typing():
+    import time
+
+    from tools.diagnose_topology import tap_then_type
+
+    serial = FakeSerial([b"DONE\n", b"DONE\n"])
+    started = time.monotonic()
+    assert tap_then_type(serial, 100, 200, "hi", settle_s=0.15) is True
+    elapsed = time.monotonic() - started
+    assert serial.written == [b"TAP 100 200\n", b"TEXT hi\n"]
+    assert elapsed >= 0.15

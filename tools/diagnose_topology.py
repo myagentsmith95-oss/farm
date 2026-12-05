@@ -136,6 +136,26 @@ def check_hid_attach(handle, width: int, height: int, wait_s: float = 5.0) -> bo
     )
 
 
+def tap_then_type(
+    handle, x: int, y: int, text: str, settle_s: float = 0.5, wait_s: float = 5.0
+) -> bool:
+    """Tap to focus a field, wait for it to go live, then type.
+
+    The phone raises the keyboard asynchronously after the focus tap; typing
+    immediately drops the first keystroke(s) because nothing is listening
+    yet. The TEXT path itself is fine once the field is live, so the settle
+    lives here at the call site — not in firmware (which would slow every
+    keystroke) and not in the backend (which cannot know if a field is
+    focused). Settle default matches the tools' other between-action waits.
+    """
+    handle.write(f"TAP {x} {y}\n".encode("ascii"))
+    if not _wait_for_done(handle, wait_s):
+        return False
+    time.sleep(settle_s)
+    handle.write(f"TEXT {text}\n".encode("ascii"))
+    return _wait_for_done(handle, wait_s)
+
+
 def force_reset(
     handle,
     wait_s: float = 8.0,
