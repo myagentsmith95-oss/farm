@@ -1,8 +1,14 @@
 """Event log seam. PROVISIONAL: revisit when the supervisor is written (W7).
 
-The supervisor is the single writer. seq is gapless from 1 and ts_ns never
-decreases; consumers (dashboard, logger, API) only read. Not to be confused
-with DeviceEvent, which is the udev attach/detach model.
+Writers may be plural (supervisor, demo loops, watchers): implementations are
+thread-safe and assign gapless sequence numbers from 1 with non-decreasing
+ts_ns. Consumers (dashboard, logger, API) only read. Not to be confused with
+DeviceEvent, which is the udev attach/detach model.
+
+Implementations may bound retention (dropping oldest first); `since` with a
+sequence at or before the retained window then returns the retained suffix.
+New viewers should start at `latest_seq`, not 0: the overlay only shows a
+fresh window, so history is irrelevant to a new connection.
 """
 from collections.abc import Mapping
 from typing import Annotated, Protocol, runtime_checkable
@@ -42,4 +48,7 @@ class EventLog(Protocol):
         """Events with seq greater than the given one, in order, as a new list.
         Raises ValueError if seq is negative. Results are deep copies: a
         consumer editing one cannot change the stored log."""
+
+    def latest_seq(self) -> int:
+        """Highest assigned sequence number, or 0 when empty (viewer tail)."""
         ...

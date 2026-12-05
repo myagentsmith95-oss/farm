@@ -89,7 +89,9 @@ class Rig:
     """Everything one app process owns: streams, the shared log, teardown."""
 
     streams: dict[str, SeatStream] = field(default_factory=dict)
-    log: InMemoryEventLog = field(default_factory=InMemoryEventLog)
+    log: InMemoryEventLog = field(
+        default_factory=lambda: InMemoryEventLog(max_events=10_000)
+    )
     raw: bool = False
     watcher: WakeOnDark | None = None
     _teardown: list[Callable[[], None]] = field(default_factory=list)

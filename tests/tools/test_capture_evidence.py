@@ -151,3 +151,57 @@ def test_parse_map_accepts_custom_label():
     assert parse_map(["k=v"], "CARD_KEY=SEAT") == {"k": "v"}
     with pytest.raises(ValueError):
         parse_map(["k"], "CARD_KEY=SEAT")
+
+
+def _frame_with_ns(ns, marker=b"frame"):
+    import cv2
+    import numpy as np
+
+    img = np.full((8, 8, 3), 9, dtype=np.uint8)
+    return Frame(width=64, height=64, captured_ns=ns, source=FrameSource.UVC,
+                 data=marker + cv2.imencode(".jpg", img)[1].tobytes())
+
+
+def test_capture_fresh_waits_for_newer_frame():
+    from tools.capture_evidence import capture_fresh
+
+    frames = [_frame_with_ns(1), _frame_with_ns(10**18)]
+    got = capture_fresh(lambda: frames.pop(0), 10**17, timeout_s=5.0,
+                        sleep=lambda s: None, clock=lambda: 0.0)
+    assert got.captured_ns == 10**18
+
+
+def test_capture_fresh_times_out_on_stale_stream():
+    import pytest
+
+    from farm.contracts.errors import CaptureError
+    from tools.capture_evidence import capture_fresh
+
+    ticks = [0.0]
+
+    def clock():
+        ticks[0] += 1.0
+        return ticks[0]
+
+    with pytest.raises(CaptureError):
+        capture_fresh(lambda: _frame_with_ns(1), 10**18, timeout_s=5.0,
+                      sleep=lambda s: None, clock=clock)
+
+
+def test_capture_sequence_fresh_mode_stores_new_frames(tmp_path):
+    from tools.capture_evidence import capture_sequence
+
+    frames = [_frame_with_ns(1), _frame_with_ns(10**18),
+              _frame_with_ns(1), _frame_with_ns(10**18),
+              _frame_with_ns(1), _frame_with_ns(10**18)]
+
+    def grab():
+        return frames.pop(0)
+
+    capture_sequence(object(), lambda *a: True, grab, tmp_path,
+                     settle=0, between=0, sleep=lambda s: None, require_fresh=True)
+    for stage in ("current", "swipe1", "swipe2"):
+        from tools.capture_evidence import frame_filename
+
+        data = (tmp_path / frame_filename(stage)).read_bytes()
+        assert data.startswith(b"frame")

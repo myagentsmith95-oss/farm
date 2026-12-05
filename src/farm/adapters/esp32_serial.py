@@ -8,7 +8,7 @@ import os
 import termios
 import time
 from collections.abc import Mapping
-from typing import Any, Protocol, cast, runtime_checkable
+from typing import Any, NoReturn, Protocol, cast, runtime_checkable
 
 from farm.contracts.actions import TEXT_CHARSET, TEXT_MAX_CHARS, Key, Swipe, Tap, Text
 from farm.contracts.errors import InputError, UnsupportedAction
@@ -17,7 +17,11 @@ from farm.contracts.models import InputMode
 _BAUD = 115200
 _MIN_SWIPE_MS = 16
 _MAX_SWIPE_MS = 10000
-_MAX_LINE_CHARS = 96  # mirrors firmware MAX_LINE
+_MAX_LINE_CHARS = 96  # host→board command budget; the send side enforces it
+# Longest legitimate board→host line: the `# RECV: ` echo of a max-length
+# command (8 + 96). Inbound lines are capped here, not at 96: a TEXT payload
+# of 83..91 chars is valid, but its echo would trip a 96-char receive cap.
+_MAX_REPLY_CHARS = 160
 _EXPECTED_FW = "touch-fw-3.2"
 _EXPECTED_PROTO = "serial_v1"
 _PING_INTERVAL_S = 0.5
@@ -404,21 +408,33 @@ class Esp32SerialBackend:
         raise InputError(f"timeout waiting for {expected}")
 
     def _next_line(self) -> str | None:
-        """Accumulate bytes until LF; pyserial can return partial lines."""
+        """Accumulate bytes until LF; pyserial can return partial lines.
+
+        Complete lines are split off first; the length cap guards both a
+        terminated over-long line and an unterminated remainder, sized for
+        board lines (`_MAX_REPLY_CHARS`) rather than the 96-char command
+        budget. A TEXT payload of 83..91 chars is valid and its `# RECV:`
+        echo is longer than 96 chars, so a receive-side 96 cap would poison
+        the session on legitimate input.
+        """
         while True:
             raw = self._serial.readline()
             if not raw:
                 return None
             self._line_buffer += raw
-            if len(self._line_buffer) > _MAX_LINE_CHARS:
-                # A device streaming without LF must not grow this forever.
-                # Drop the partial line and refuse work until re-handshake.
-                self._line_buffer = b""
-                self.needs_rehandshake = True
-                raise InputError(f"line exceeds {_MAX_LINE_CHARS} chars")
             if b"\n" in self._line_buffer:
                 line, self._line_buffer = self._line_buffer.split(b"\n", 1)
+                if len(line) > _MAX_REPLY_CHARS:
+                    return self._drop_long_line()
                 return line.decode("utf-8", errors="ignore").strip()
+            if len(self._line_buffer) > _MAX_REPLY_CHARS:
+                return self._drop_long_line()
+
+    def _drop_long_line(self) -> "NoReturn":
+        """Drop a streaming-without-LF (or absurdly long) line and stop work."""
+        self._line_buffer = b""
+        self.needs_rehandshake = True
+        raise InputError(f"line exceeds {_MAX_REPLY_CHARS} chars")
 
 
 def _preconfigure_port(port: str) -> None:

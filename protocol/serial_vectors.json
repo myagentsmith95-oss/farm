@@ -556,6 +556,20 @@
       "note": "@ is outside the US-layout subset"
     },
     {
+      "id": "text_max_91",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "text",
+        "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "host": "TEXT aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "board": "DONE",
+      "note": "91-char max payload; the # RECV echo exceeds the 96-char host budget"
+    },
+    {
       "id": "text_too_long",
       "res": [
         494,
