@@ -10,6 +10,13 @@
 //                                               "RES 32767 32767" = raw touch units (identity mapping)
 //   TAP <x> <y> [hold_ms]             -> DONE | ERR <reason>     (hold default 200, 20..5000)
 //   SWIPE <x1> <y1> <x2> <y2> <ms>    -> DONE | ERR <reason>     (ms 16..10000)
+//   PATH <x1> <y1> <x2> <y2> <ms> <hold_ms> -> DONE | ERR <reason>
+//                                               swipe, hold the end point, lift
+//                                               (ms 16..10000, hold 0..5000)
+//   HB                                -> OK      heartbeat; resets the watchdog
+//   STOP                              -> DONE    release every contact now
+//                                               (no-op when idle; counted repeats
+//                                               stay atomic — see protocol §7)
 // Other lines:
 //   BOOT <name> reset=<reason>  printed once every restart; the reason comes from
 //                               rtc_get_reset_reason(0) so a crash, a brownout and a
@@ -24,7 +31,7 @@
 #include <string.h>
 #include <stdio.h>
 
-#define FW_NAME     "touch-fw-3.1"
+#define FW_NAME     "touch-fw-3.2"
 #define PROTO_NAME  "serial_v1"
 #define MAX_FINGERS 2
 // NOTE: report ID 1 belongs to the standard USBHIDKeyboard device. This
@@ -222,6 +229,43 @@ bool swipe(const char* name, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2,
   return ok;
 }
 
+// Swipe, then hold the end point before lifting (recents-style gestures).
+// The lift-off is always attempted (hard) so a finger is never left down.
+bool swipeHold(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, int ms, int holdMs) {
+  Serial0.printf("# PATH x1=%u y1=%u x2=%u y2=%u ms=%d hold=%d\n", x1, y1, x2, y2, ms, holdMs);
+  int steps = ms / 8;
+  if (steps < 1) steps = 1;
+  memset(&report, 0, sizeof(report));
+  report.contact_count = 1;
+  bool ok = true;
+  for (int i = 0; i <= steps; i++) {
+    setFinger(0, true,
+              x1 + (int32_t)(x2 - x1) * i / steps,
+              y1 + (int32_t)(y2 - y1) * i / steps);
+    if (!sendReport()) { ok = false; break; }
+  }
+  for (int t = 0; ok && t < holdMs; t += 20) {
+    setFinger(0, true, x2, y2);
+    if (!sendReport()) { ok = false; break; }
+    delay(12);
+  }
+  report.f[0].tip = 0;      // lift at the last position
+  sendReport(25);
+  return ok;
+}
+
+// Release everything now: lift all touch contacts and release all keys.
+// Safe to call when idle (no-op). This is what STOP and the watchdog use.
+void releaseAllContacts() {
+  memset(&report, 0, sizeof(report));
+  sendReport(5);
+  Keyboard.releaseAll();
+}
+
+bool contactsDown() {
+  return report.contact_count > 0 || report.f[0].tip || report.f[1].tip;
+}
+
 // ---------- Screen mapping & command handling ----------
 uint16_t screenW = 720;    // defaults for a 720x1480 phone; overridden by RES from the laptop
 uint16_t screenH = 1480;
@@ -262,8 +306,31 @@ static const char* resetReasonToken(int reason) {
   }
 }
 
+// Watchdog: last serial line seen (any command). If the link goes quiet
+// while a contact is still down (dead host mid-gesture, missed lift), the
+// board releases everything itself instead of leaving a stuck finger.
+unsigned long lastCmdMs = 0;
+const unsigned long WATCHDOG_SILENCE_MS = 1500;
+
 void processCommand(const char* c) {
   Serial0.printf("# RECV: %s\n", c);
+  lastCmdMs = millis();
+
+  // Heartbeat: the host proves it is alive; also resets the watchdog.
+  if (strcmp(c, "HB") == 0) {
+    Serial0.println("OK");
+    return;
+  }
+
+  // STOP: release every contact now, then answer. Idle-safe (no-op when
+  // nothing is down). Counted KEY/TEXT repeats stay atomic by design: the
+  // lockstep host cannot have a second command in flight, so there is no
+  // mid-gesture preemption in v1 — see protocol §7.
+  if (strcmp(c, "STOP") == 0) {
+    releaseAllContacts();
+    Serial0.println("DONE");
+    return;
+  }
 
   // Handshake: laptop sends PING, we answer READY
   if (strcmp(c, "PING") == 0) {
@@ -353,6 +420,17 @@ void processCommand(const char* c) {
     return;
   }
 
+  int holdMs;
+  if (sscanf(c, "PATH %d %d %d %d %d %d", &x1, &y1, &x2, &y2, &ms, &holdMs) == 6) {
+    if (!inRange(x1, y1) || !inRange(x2, y2) || ms < 16 || ms > 10000 || holdMs < 0 || holdMs > 5000) {
+      Serial0.println("ERR out of range");
+      return;
+    }
+    bool ok = swipeHold(mapX(x1), mapY(y1), mapX(x2), mapY(y2), ms, holdMs);
+    Serial0.println(ok ? "DONE" : "ERR usb send failed");
+    return;
+  }
+
   int n = sscanf(c, "TAP %d %d %d", &x1, &y1, &hold);
   if (n >= 2) {
     if (n < 3) hold = 200;
@@ -376,9 +454,17 @@ void setup() {
   USB.productName("Test Touch");
   USB.begin();
   delay(3000);             // give the phone time to enumerate the HID device
+  // Never boot with a stuck finger: a reset mid-gesture orphans the contact.
+  releaseAllContacts();
 }
 
 void loop() {
+  // Watchdog: silence plus a down contact means the other end is gone.
+  if (millis() - lastCmdMs > WATCHDOG_SILENCE_MS && contactsDown()) {
+    releaseAllContacts();
+    Serial0.println("# WDOG release");
+    lastCmdMs = millis();
+  }
   while (Serial0.available()) {
     char c = Serial0.read();
     if (c == '\n') {

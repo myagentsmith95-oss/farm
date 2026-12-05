@@ -18,7 +18,7 @@ _BAUD = 115200
 _MIN_SWIPE_MS = 16
 _MAX_SWIPE_MS = 10000
 _MAX_LINE_CHARS = 96  # mirrors firmware MAX_LINE
-_EXPECTED_FW = "touch-fw-3.1"
+_EXPECTED_FW = "touch-fw-3.2"
 _EXPECTED_PROTO = "serial_v1"
 _PING_INTERVAL_S = 0.5
 _POLL_S = 0.002
@@ -92,6 +92,15 @@ def _encode_unchecked(command: Mapping[str, Any]) -> str:
         return f"KEY {command['code']} {count}"
     if name == "text":
         return f"TEXT {command['value']}"
+    if name == "hb":
+        return "HB"
+    if name == "stop":
+        return "STOP"
+    if name == "path":
+        return "PATH " + " ".join(
+            str(int(command[key]))
+            for key in ("x1", "y1", "x2", "y2", "ms", "hold")
+        )
     if name == "raw":
         return str(command["line"])
     if name == "boot":
@@ -208,6 +217,59 @@ class Esp32SerialBackend:
             command = {"name": "text", "value": action.value}
         else:
             raise UnsupportedAction("action not supported by this HID backend")
+        self._send_and_expect(encode_command(command), "DONE", extra_s=extra_s)
+
+    def heartbeat(self) -> None:
+        """Liveness check that also resets the board's contact watchdog."""
+        if self.closed:
+            raise InputError("backend is closed")
+        if self.needs_rehandshake:
+            raise InputError("board rehandshake required before another action")
+        self._send_and_expect(encode_command({"name": "hb"}), "OK")
+
+    def stop(self) -> None:
+        """Release every contact now; the board answers DONE when released.
+
+        STOP is for the stuck/idle case (e.g. after a recovery), not
+        mid-gesture preemption: counted presses stay atomic by design (C74),
+        and the lockstep host cannot have a second command in flight anyway.
+        """
+        if self.closed:
+            raise InputError("backend is closed")
+        if self.needs_rehandshake:
+            raise InputError("board rehandshake required before another action")
+        self._send_and_expect(encode_command({"name": "stop"}), "DONE")
+
+    def run_path(
+        self,
+        x1: float,
+        y1: float,
+        x2: float,
+        y2: float,
+        duration_ms: int,
+        hold_ms: int,
+    ) -> None:
+        """Swipe that holds the end point before lifting (e.g. recents)."""
+        if self.closed:
+            raise InputError("backend is closed")
+        if self.needs_rehandshake:
+            raise InputError("board rehandshake required before another action")
+        if not _MIN_SWIPE_MS <= duration_ms <= _MAX_SWIPE_MS:
+            raise ValueError(
+                f"swipe duration must be {_MIN_SWIPE_MS}..{_MAX_SWIPE_MS} ms"
+            )
+        if not 0 <= hold_ms <= 5000:
+            raise ValueError("hold must be 0..5000 ms")
+        extra_s = (duration_ms + hold_ms) / 1000.0
+        command = {
+            "name": "path",
+            "x1": _to_pixels(x1, self.width),
+            "y1": _to_pixels(y1, self.height),
+            "x2": _to_pixels(x2, self.width),
+            "y2": _to_pixels(y2, self.height),
+            "ms": duration_ms,
+            "hold": hold_ms,
+        }
         self._send_and_expect(encode_command(command), "DONE", extra_s=extra_s)
 
     def handshake(self) -> None:

@@ -48,7 +48,7 @@ class ResponsiveSerial(FakeEsp32Serial):
             if self.pings > self.pings_before_ready:
                 self.feed("READY")
         elif data == b"VERSION\n":
-            self.feed("OK touch-fw-3.1 serial_v1")
+            self.feed("OK touch-fw-3.2 serial_v1")
         elif data.startswith(b"RES "):
             self.feed("OK")
         elif (
@@ -64,7 +64,7 @@ class ResponsiveSerial(FakeEsp32Serial):
 class VersionSerial(FakeEsp32Serial):
     """Answers PING and VERSION with a configurable identity banner."""
 
-    def __init__(self, reply: str = "OK touch-fw-3.1 serial_v1") -> None:
+    def __init__(self, reply: str = "OK touch-fw-3.2 serial_v1") -> None:
         super().__init__()
         self.reply = reply
 
@@ -84,7 +84,7 @@ class RebootingSerial(FakeEsp32Serial):
             self.feed("BOOT touch-fw-2")
             self.feed("READY")
         elif data == b"VERSION\n":
-            self.feed("OK touch-fw-3.1 serial_v1")
+            self.feed("OK touch-fw-3.2 serial_v1")
         elif data.startswith(b"RES "):
             self.feed("OK")
         return result
@@ -127,7 +127,7 @@ class ChoppedSerial(FakeEsp32Serial):
 def test_vectors_are_well_formed():
     assert VECTORS["protocol"] == "serial_v1"
     ids = [case["id"] for case in CASES]
-    assert len(ids) == len(set(ids)) == 40
+    assert len(ids) == len(set(ids)) == 45
     for case in CASES:
         assert {"id", "res", "command", "host", "board"} <= set(case)
         if case["host"] is None:
@@ -168,7 +168,7 @@ def test_handshake_and_resolution_use_lockstep_replies():
     backend = Esp32SerialBackend(serial, width=494, height=1019, timeout_s=0.05)
     backend.handshake()
     assert serial.sent == [b"PING\n", b"VERSION\n"]
-    assert backend.firmware_version == "touch-fw-3.1"
+    assert backend.firmware_version == "touch-fw-3.2"
     assert backend.protocol_version == "serial_v1"
     assert backend.version_mismatch is None
 
@@ -495,3 +495,50 @@ def test_partial_lines_are_assembled_until_lf():
 
 def test_bare_err_is_an_error_reply():
     assert decode_reply("ERR") == "ERR"
+
+
+def test_encoder_covers_heartbeat_stop_and_path():
+    assert encode_command({"name": "hb"}) == "HB"
+    assert encode_command({"name": "stop"}) == "STOP"
+    assert encode_command({"name": "path", "x1": 247, "y1": 950, "x2": 247,
+                          "y2": 400, "ms": 400, "hold": 600}) == "PATH 247 950 247 400 400 600"
+
+
+def test_heartbeat_expects_ok():
+    serial, backend = make_backend()
+    serial.feed("OK")
+    backend.heartbeat()
+    assert serial.sent == [b"HB\n"]
+
+
+def test_stop_releases_contacts_and_blocks_until_done():
+    serial, backend = make_backend()
+    serial.feed("DONE")
+    backend.stop()
+    assert serial.sent == [b"STOP\n"]
+
+
+def test_run_path_converts_coordinates_and_holds_at_end():
+    serial, backend = make_backend()
+    serial.feed("DONE")
+    backend.run_path(x1=0.5, y1=0.9, x2=0.5, y2=0.4, duration_ms=400, hold_ms=600)
+    assert serial.sent == [b"PATH 247 917 247 408 400 600\n"]
+
+
+def test_run_path_rejects_bad_gesture_bounds():
+    serial, backend = make_backend()
+    with pytest.raises(ValueError):
+        backend.run_path(x1=0, y1=0, x2=1, y2=1, duration_ms=5, hold_ms=100)
+    with pytest.raises(ValueError):
+        backend.run_path(x1=0, y1=0, x2=1, y2=1, duration_ms=400, hold_ms=6000)
+    with pytest.raises(ValueError):
+        backend.run_path(x1=0, y1=0, x2=1, y2=1, duration_ms=400, hold_ms=-1)
+    assert serial.sent == []
+
+
+def test_stop_after_close_raises_input_error():
+    serial, backend = make_backend()
+    backend.close()
+    with pytest.raises(InputError):
+        backend.stop()
+    assert serial.sent == []

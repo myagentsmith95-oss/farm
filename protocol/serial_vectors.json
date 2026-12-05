@@ -580,8 +580,81 @@
         "line": "VERSION"
       },
       "host": "VERSION",
-      "board": "OK touch-fw-3.1 serial_v1",
+      "board": "OK touch-fw-3.2 serial_v1",
       "note": "firmware + protocol identity at handshake (O6)"
+    },
+    {
+      "id": "hb",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "hb"
+      },
+      "host": "HB",
+      "board": "OK",
+      "note": "heartbeat: any command resets the watchdog; reply is OK"
+    },
+    {
+      "id": "stop",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "stop"
+      },
+      "host": "STOP",
+      "board": "DONE",
+      "note": "release all contacts now; no-op when idle; counted DEL stays atomic"
+    },
+    {
+      "id": "path_recents",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "path",
+        "x1": 247,
+        "y1": 950,
+        "x2": 247,
+        "y2": 400,
+        "ms": 400,
+        "hold": 600
+      },
+      "host": "PATH 247 950 247 400 400 600",
+      "board": "DONE",
+      "note": "swipe then hold at the end, then lift; recents gesture shape"
+    },
+    {
+      "id": "path_bad_ms",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "raw",
+        "line": "PATH 247 950 247 400 5 600"
+      },
+      "host": "PATH 247 950 247 400 5 600",
+      "board": "ERR out of range",
+      "note": "gesture below 16 ms rejected"
+    },
+    {
+      "id": "path_bad_hold",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "raw",
+        "line": "PATH 247 950 247 400 400 6000"
+      },
+      "host": "PATH 247 950 247 400 400 6000",
+      "board": "ERR out of range",
+      "note": "hold above 5000 ms rejected"
     },
     {
       "id": "boot_banner",
@@ -593,7 +666,7 @@
         "name": "boot"
       },
       "host": null,
-      "board": "BOOT touch-fw-3.1 reset=POWERON",
+      "board": "BOOT touch-fw-3.2 reset=POWERON",
       "note": "board-initiated on every restart; reset token varies (POWERON/SW_CPU/BROWNOUT/watchdog...). The runner passes this case by observing NO unexpected BOOT, not by matching this string; an unexpected BOOT means a reset"
     }
   ]
