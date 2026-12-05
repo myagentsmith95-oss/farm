@@ -141,7 +141,11 @@ if [ -x "$PYTEST" ]; then
 else
   warn "pytest not found; activate the venv"
 fi
-LINT_IMPORTS=$(command -v lint-imports || echo .venv/bin/lint-imports)
+if [ -x .venv/bin/lint-imports ]; then
+  LINT_IMPORTS=.venv/bin/lint-imports
+else
+  LINT_IMPORTS=$(command -v lint-imports || echo lint-imports)
+fi
 if [ -x "$LINT_IMPORTS" ]; then
   LI=$("$LINT_IMPORTS" 2>&1 | grep -E "KEPT|BROKEN|Contracts:" )
   echo "$LI" | sed 's/^/  /'

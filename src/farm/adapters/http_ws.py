@@ -33,6 +33,7 @@ def seat_summary(stream: SeatStream) -> dict[str, object]:
         "status": stream.status,
         "subscribers": stream.subscriber_count,
         "frames_sent": stream.frames_sent,
+        "last_error": stream.last_error,
     }
 
 
@@ -48,7 +49,9 @@ def create_app(
     With `raw`, seats serve the whole uncropped capture, so phone-relative
     markers are remapped into full-frame coordinates via each frame's area.
     """
-    templates = Environment(loader=FileSystemLoader(VIEWS_DIR / "templates"))
+    templates = Environment(
+        loader=FileSystemLoader(VIEWS_DIR / "templates"), autoescape=True
+    )
     app = FastAPI(title="farm-console")
     app.mount("/static", StaticFiles(directory=VIEWS_DIR / "static"), name="static")
 
@@ -73,7 +76,8 @@ def create_app(
 
         The one-opener-many-readers seam: tools and vision pull pixels over
         HTTP instead of opening the card themselves, so the pump stays the
-        sole V4L2 opener and the browser never freezes for a snapshot.
+        sole V4L2 opener and the browser never freezes for a snapshot. Frames
+        are never cached: every GET is a fresh read of the pump's latest frame.
         """
         stream = streams.get(seat_id)
         if stream is None:
@@ -92,6 +96,7 @@ def create_app(
         }
         if frame.area is not None:
             headers["X-Frame-Area"] = ",".join(str(v) for v in frame.area)
+        headers["Cache-Control"] = "no-store"
         return Response(content=frame.data, media_type="image/jpeg", headers=headers)
 
     @app.get("/api/seats")

@@ -11,7 +11,12 @@ function watchSeat(seatId, video, overlay, hud) {
   let open = false;
 
   function setStatus(text, cls) {
-    hud.innerHTML = `<span class="${cls}">●</span> ${seatId} — ${text}`;
+    // Text nodes, never innerHTML: seat ids are operator-controlled.
+    hud.textContent = "";
+    const dot = document.createElement("span");
+    dot.className = cls;
+    dot.textContent = "●";
+    hud.append(dot, ` ${seatId} — ${text}`);
   }
 
   function connect() {

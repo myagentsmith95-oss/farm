@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive the 40 serial-v1 golden vectors against a real ESP32 board.
+"""Drive the 51 serial-v1 golden vectors against a real ESP32 board.
 
 "Golden" means protocol/serial_vectors.json is the single source of truth for
 both the Python encoder and the firmware. This tool checks the third leg: the

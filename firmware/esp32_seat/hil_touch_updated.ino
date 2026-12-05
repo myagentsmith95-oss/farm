@@ -31,7 +31,7 @@
 #include <string.h>
 #include <stdio.h>
 
-#define FW_NAME     "touch-fw-3.2"
+#define FW_NAME     "touch-fw-3.3"
 #define PROTO_NAME  "serial_v1"
 #define MAX_FINGERS 2
 // NOTE: report ID 1 belongs to the standard USBHIDKeyboard device. This
@@ -185,11 +185,49 @@ bool sendReport(int tries = 5) {
   return ok;
 }
 
+// The watchdog can only trust the tip bits: contact_count is derived here,
+// never stored, so an idle board always reports zero contacts.
+void setContactCountFromTips() {
+  report.contact_count = (report.f[0].tip || report.f[1].tip) ? 1 : 0;
+}
+
+// True while a finger is really down.
+bool contactsDown() {
+  return report.f[0].tip || report.f[1].tip;
+}
+
+// Set when the last lift-off was not confirmed on the wire. Cleared by the
+// next confirmed lift, a STOP, or a boot-time release.
+bool liftUnconfirmed = false;
+
+// Lift with confirmation. Returns false when even the hard lift retries fail;
+// only then does the watchdog treat the contact as possibly stuck.
+bool liftWithRetry(int tries = 25) {
+  report.f[0].tip = 0;
+  report.f[1].tip = 0;
+  bool ok = sendReport(tries);
+  setContactCountFromTips();
+  return ok;
+}
+
+// Release everything now. Returns false when the release itself could not be
+// confirmed on the wire.
+bool releaseAllContacts() {
+  memset(&report, 0, sizeof(report));
+  bool ok = sendReport(5);
+  Keyboard.releaseAll();
+  if (ok) liftUnconfirmed = false;
+  return ok;
+}
+
 void setFinger(uint8_t slot, bool down, uint16_t x, uint16_t y) {
   report.f[slot].tip = down;
   report.f[slot].id  = slot + 1;
   report.f[slot].x   = x;
   report.f[slot].y   = y;
+  // contact_count must follow the tips exactly, or the watchdog reads a
+  // stuck finger that is not there.
+  setContactCountFromTips();
 }
 
 // Touch and hold at a point. Returns false if the touch-down could not be sent.
@@ -197,15 +235,15 @@ void setFinger(uint8_t slot, bool down, uint16_t x, uint16_t y) {
 bool press(const char* name, uint16_t x, uint16_t y, int holdMs) {
   Serial0.printf("# %s x=%u y=%u\n", name, x, y);
   memset(&report, 0, sizeof(report));
-  report.contact_count = 1;
+  // setFinger derives contact_count from the tips; never store it directly.
   setFinger(0, true, x, y);
   bool ok = true;
   for (int t = 0; t < holdMs; t += 20) {
     if (!sendReport()) { ok = false; break; }
     delay(12);
   }
-  report.f[0].tip = 0;      // lift at the last position
-  sendReport(25);
+  // Lift at the last position; only an unconfirmed lift arms the watchdog.
+  if (!liftWithRetry(25)) { ok = false; liftUnconfirmed = true; }
   return ok;
 }
 
@@ -216,7 +254,7 @@ bool swipe(const char* name, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2,
   int steps = ms / 8;
   if (steps < 1) steps = 1;                // ms < 8 used to divide by zero (= chip reset)
   memset(&report, 0, sizeof(report));
-  report.contact_count = 1;
+  // setFinger derives contact_count from the tips; never store it directly.
   bool ok = true;
   for (int i = 0; i <= steps; i++) {
     setFinger(0, true,
@@ -224,8 +262,8 @@ bool swipe(const char* name, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2,
               y1 + (int32_t)(y2 - y1) * i / steps);
     if (!sendReport()) { ok = false; break; }
   }
-  report.f[0].tip = 0;      // lift at the last position
-  sendReport(25);
+  // Lift at the last position; only an unconfirmed lift arms the watchdog.
+  if (!liftWithRetry(25)) { ok = false; liftUnconfirmed = true; }
   return ok;
 }
 
@@ -249,21 +287,9 @@ bool swipeHold(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, int ms, int h
     if (!sendReport()) { ok = false; break; }
     delay(12);
   }
-  report.f[0].tip = 0;      // lift at the last position
-  sendReport(25);
+  // Lift at the last position; only an unconfirmed lift arms the watchdog.
+  if (!liftWithRetry(25)) { ok = false; liftUnconfirmed = true; }
   return ok;
-}
-
-// Release everything now: lift all touch contacts and release all keys.
-// Safe to call when idle (no-op). This is what STOP and the watchdog use.
-void releaseAllContacts() {
-  memset(&report, 0, sizeof(report));
-  sendReport(5);
-  Keyboard.releaseAll();
-}
-
-bool contactsDown() {
-  return report.contact_count > 0 || report.f[0].tip || report.f[1].tip;
 }
 
 // ---------- Screen mapping & command handling ----------
@@ -345,13 +371,17 @@ void processCommand(const char* c) {
 
   // KEY <NAME> [count]: count defaults to 1, valid 1..32. One line, one
   // reply; the repeats execute atomically on the board. A non-integer second
-  // field fails the %d conversion, so trailing garbage cannot smuggle a count.
+  // field fails the %d conversion, and anything past the parsed command fails
+  // the end check, so trailing garbage cannot smuggle a count.
   char keyName[16];
-  int keyCount = 1;
+  int keyCount = 1, keyEnd = -1;
   int keyFields = (strncmp(c, "KEY ", 4) == 0)
-      ? sscanf(c + 4, "%15s %d", keyName, &keyCount)
-      : 0;
-  if (keyFields >= 1) {
+      ? sscanf(c + 4, "%15s %d %n", keyName, &keyCount, &keyEnd)
+      : -1;
+  bool keyExact = keyFields == 2   ? c[4 + keyEnd] == '\0'
+                : keyFields == 1   ? c[4 + strlen(keyName)] == '\0'
+                                   : false;
+  if (keyExact) {
     bool hasCount = (keyFields == 2);
     if (hasCount && (keyCount < 1 || keyCount > 32)) {
       Serial0.println("ERR out of range");
@@ -397,9 +427,10 @@ void processCommand(const char* c) {
     return;
   }
 
-  int w, h, x1, y1, x2, y2, ms, hold;
+  int w, h, x1, y1, x2, y2, ms, hold, end = -1;
 
-  if (sscanf(c, "RES %d %d", &w, &h) == 2) {
+  // Strict shapes: trailing garbage falls through to ERR unknown command.
+  if (sscanf(c, "RES %d %d %n", &w, &h, &end) == 2 && c[end] == '\0') {
     if (w < 1 || h < 1 || w > 65535 || h > 65535) {
       Serial0.println("ERR bad resolution");
       return;
@@ -410,7 +441,7 @@ void processCommand(const char* c) {
     return;
   }
 
-  if (sscanf(c, "SWIPE %d %d %d %d %d", &x1, &y1, &x2, &y2, &ms) == 5) {
+  if (sscanf(c, "SWIPE %d %d %d %d %d %n", &x1, &y1, &x2, &y2, &ms, &end) == 5 && c[end] == '\0') {
     if (!inRange(x1, y1) || !inRange(x2, y2) || ms < 16 || ms > 10000) {
       Serial0.println("ERR out of range");
       return;
@@ -421,7 +452,7 @@ void processCommand(const char* c) {
   }
 
   int holdMs;
-  if (sscanf(c, "PATH %d %d %d %d %d %d", &x1, &y1, &x2, &y2, &ms, &holdMs) == 6) {
+  if (sscanf(c, "PATH %d %d %d %d %d %d %n", &x1, &y1, &x2, &y2, &ms, &holdMs, &end) == 6 && c[end] == '\0') {
     if (!inRange(x1, y1) || !inRange(x2, y2) || ms < 16 || ms > 10000 || holdMs < 0 || holdMs > 5000) {
       Serial0.println("ERR out of range");
       return;
@@ -431,8 +462,11 @@ void processCommand(const char* c) {
     return;
   }
 
-  int n = sscanf(c, "TAP %d %d %d", &x1, &y1, &hold);
-  if (n >= 2) {
+  // TAP takes 2 or 3 ints; each shape is end-anchored separately since the
+  // trailing %n only runs when its preceding conversion succeeds.
+  int e1 = -1, e2 = -1;
+  int n = sscanf(c, "TAP %d %d%n %d %n", &x1, &y1, &e1, &hold, &e2);
+  if ((n == 3 && c[e2] == '\0') || (n == 2 && c[e1] == '\0')) {
     if (n < 3) hold = 200;
     if (!inRange(x1, y1) || hold < 20 || hold > 5000) {
       Serial0.println("ERR out of range");
@@ -459,10 +493,13 @@ void setup() {
 }
 
 void loop() {
-  // Watchdog: silence plus a down contact means the other end is gone.
-  if (millis() - lastCmdMs > WATCHDOG_SILENCE_MS && contactsDown()) {
-    releaseAllContacts();
-    Serial0.println("# WDOG release");
+  // Watchdog: silence plus a down contact (or an unconfirmed lift) means the
+  // other end may be gone. A confirmed lift clears liftUnconfirmed, so an
+  // idle board never logs here — a line always means something was released.
+  if (millis() - lastCmdMs > WATCHDOG_SILENCE_MS &&
+      (contactsDown() || liftUnconfirmed)) {
+    bool ok = releaseAllContacts();
+    Serial0.println(ok ? "# WDOG release" : "# WDOG release failed");
     lastCmdMs = millis();
   }
   while (Serial0.available()) {

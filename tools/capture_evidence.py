@@ -251,6 +251,7 @@ def capture_sequence(
 
 
 def prune_runs(base: Path, keep: int) -> None:
+    keep = max(1, keep)  # never delete the run just written, even for keep=0
     runs = sorted((p for p in base.iterdir() if p.is_dir()), key=lambda p: p.name)
     for old in runs[:-keep] if keep > 0 else runs:
         for child in sorted(old.rglob("*"), reverse=True):

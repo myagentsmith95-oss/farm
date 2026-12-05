@@ -248,7 +248,10 @@ def probe_card_via_console(
 
     Same verdicts as the direct probe: stable areas over the samples mean
     ACTIVE, jitter means UNSTABLE, and the server's own reason (no HDMI vs.
-    black screen) maps to NO_SIGNAL vs. BLACK.
+    black screen) maps to NO_SIGNAL vs. BLACK. Note the sampler reads the
+    pump's cached latest frame: at the 1 fps idle rate, samples closer
+    together than ~1 s can read the same frame, so UNSTABLE needs genuinely
+    different crops, not just quick sampling.
     """
     areas: list = []
     try:

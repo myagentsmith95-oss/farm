@@ -20,7 +20,7 @@ encoder and on the firmware. Hardware facts come from `docs/ARCHITECTURE.md` §�
 | Host → board | Board → host | Meaning |
 |---|---|---|
 | `PING` | `READY` | Handshake. Repeat until READY; also covers a board still booting. |
-| `VERSION` | `OK <fw> <protocol>` | Identity at handshake, e.g. `OK touch-fw-3.2 serial_v1`. |
+| `VERSION` | `OK <fw> <protocol>` | Identity at handshake, e.g. `OK touch-fw-3.3 serial_v1`. |
 | `RES <w> <h>` | `OK` / `ERR bad resolution` | Declare the coordinate space, 1..65535 per axis. |
 | `TAP <x> <y> [hold]` | `DONE` / `ERR ...` | hold defaults to 200 ms, valid 20..5000. |
 | `SWIPE <x1> <y1> <x2> <y2> <ms>` | `DONE` / `ERR ...` | `ms` valid 16..10000. Straight line only. |
@@ -32,7 +32,7 @@ encoder and on the firmware. Hardware facts come from `docs/ARCHITECTURE.md` §�
 
 Board-initiated lines:
 
-- `BOOT <name> reset=<token>` on **every** restart. `touch-fw-3.2` reads
+- `BOOT <name> reset=<token>` on **every** restart. `touch-fw-3.3` reads
   `rtc_get_reset_reason(0)` and emits a compact token (`POWERON`, `SW_CPU`,
   `BROWNOUT`, watchdog variants, `UNKNOWN`), so a crash, a brownout and a deliberate
   recovery can be told apart. An unexpected `BOOT` during a session still means the
@@ -79,7 +79,7 @@ Implemented as `open_esp32_no_reset()` in `farm.adapters.esp32_serial`.
 
 ## 6. Golden vectors and the Python side
 
-`serial_vectors.json` carries 40 cases: handshake, firmware/protocol `VERSION`, `KEY` (single, counted x5, zero/too-many rejected, APP_SWITCH), `TEXT` (single word, spaces, punctuation, bad char, too long), `RES`
+`serial_vectors.json` carries 51 cases: handshake, firmware/protocol `VERSION`, `KEY` (single, counted x5, zero/too-many rejected, APP_SWITCH), `TEXT` (single word, spaces, punctuation, max-length 91, bad char, too long), `HB`/`STOP`, `PATH` (recents shape, bad dur/hold rejected), trailing-garbage rejection, `RES`
 boundaries, TAP/SWIPE boundary coordinates and min/max durations, invalid inputs, the
 unknown-command and line-too-long errors, and the boot banner. Each case has a structured `command`, the exact `host` line,
 and the expected `board` reply, so the encoder and the firmware can be checked against
@@ -87,20 +87,23 @@ the same data.
 
 Python implementation: `farm.adapters.esp32_serial` (`encode_command`, `decode_reply`,
 `Esp32SerialBackend`). Tests drive a fake serial, so no hardware is needed. `perform()`
-blocks until `DONE`, as required by the InputBackend seam (N4). Only Tap and Swipe are
-supported until composite firmware lands; Key and Text raise `UnsupportedAction`.
+blocks until `DONE`, as required by the InputBackend seam (N4). All action kinds
+are supported (Tap, Swipe, Key incl. counted repeats, Text, PATH swipe-hold,
+HB/STOP housekeeping); only APP_SWITCH stays a touch macro (D-7).
 The adapter also runs the reusable `InputBackendContract` suite.
 
 The third leg — the real firmware — is checked by `tools/run_golden_vectors.py`. It
 opens a board without resetting it (`open_esp32_no_reset`), handshakes with PING, and
-sends all 40 vector lines, comparing each reply verbatim. Before a case it re-declares
+sends all 51 vector lines, comparing each reply verbatim. Before a case it re-declares
 `RES` whenever the required coordinate space differs from the current one; this is
 essential after `RES 65535 65535` succeeds, or the out-of-range TAP/SWIPE cases would
 pass for the wrong reason. A `BOOT` banner during the run fails that case and every
 case after it. Run: `.venv/bin/python tools/run_golden_vectors.py --serial 5C63001367`.
 Verified 26/26 on both seats on 22 November 2026 with `touch-fw-2`, and 27/27 on both
 seats on 1 December 2026 after flashing `touch-fw-3`, then 33/33 on both after the
-composite-key extension, 37/37 after the TEXT fix, and 40/40 after counted `KEY DEL n`. The `boot_banner` vector's reset
+composite-key extension, 37/37 after the TEXT fix, 40/40 after counted `KEY DEL n`,
+45/45 after `HB`/`STOP`/`PATH` on `touch-fw-3.2`, and 51/51 after receive-side
+strictness (trailing-garbage rejection) on `touch-fw-3.3`. The `boot_banner` vector's reset
 token varies, so that case passes by observing **no** unexpected BOOT, not by matching
 the string verbatim.
 
@@ -126,7 +129,7 @@ The backend assumes a single caller; the supervisor must not drive one port from
 multiple threads. Normalized 1.0 maps to the crop size (one past the last pixel index),
 which the firmware clamps — harmless by design.
 
-## 7. Hardening & extensions (shipped in touch-fw-3.2)
+## 7. Hardening & extensions (shipped incrementally: 3.2, then 3.3 below)
 
 - Heartbeat and watchdog release: the host sends `HB` (any command resets the
   1500 ms silence timer); if the link goes quiet while a contact is still down,
@@ -150,3 +153,13 @@ which the firmware clamps — harmless by design.
   then lifts — the recents-gesture shape.
 - Since the base: `KEY`, `TEXT`, consumer `HOME`/`BACK`, optional `PINCH`
   (still open); version in the `BOOT` banner (settles O6).
+
+### touch-fw-3.3 deltas (review v6 F6/L14)
+
+- Contact tracking is tip-truthful: `contact_count` is derived, never stored,
+  and the lift is attempted with confirmation. Only an *unconfirmed* lift arms
+  the watchdog (`# WDOG release` vs the previous always-fire log), and a
+  release that itself fails logs `# WDOG release failed` and retries.
+- Strict command shapes: trailing garbage after RES/SWIPE/TAP/PATH/KEY fields
+  is rejected (`ERR unknown command`) instead of silently ignored.
+  Five golden vectors pin the rejection.

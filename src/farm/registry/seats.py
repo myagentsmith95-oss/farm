@@ -64,7 +64,13 @@ class _Occupancy:
 
 
 class SeatRegistry:
-    """Resolves attach/detach events against an enrollment table of seats."""
+    """Resolves attach/detach events against an enrollment table of seats.
+
+    Single-threaded by design: callers drive it from one thread. Revisit
+    with a lock if the W3 runner ever shares it across threads (the app's
+    pumps and watchers already run threaded — the registry just isn't one
+    of their shared objects yet).
+    """
 
     def __init__(self, table: SeatTable) -> None:
         # Own the enrollment: the caller may mutate nested data after handing

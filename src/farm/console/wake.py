@@ -1,11 +1,13 @@
 """Wake-on-DARK: sustained signal loss earns one automatic HOME key.
 
-The always-on pump reports NO_SIGNAL within a second of a link flap, but
-nothing acts on it. This watcher closes that loop: a seat that stays dark
-past the grace period gets one proven-safe Key HOME through its own input
-observer (the same path the demo and the overlay already use, so the wake
-is recorded in the event log like any other injection). The cooldown stops
-tap storms while a human investigates; recovery clears the state.
+The always-on pump records NO_SIGNAL within one refresh budget of a link
+flap, but nothing acts on it. This watcher closes that loop: a seat that
+stays dark past the grace period gets one proven-safe Key HOME through its
+own input observer (the same path the demo and the overlay already use, so
+the wake is recorded in the event log like any other injection). Attempts —
+successful or not — are rate-limited by the cooldown, so a dead seat costs
+one HOME per cooldown window while a human investigates; recovery clears the
+state so a re-sickened seat is woken again.
 """
 from __future__ import annotations
 
@@ -67,8 +69,9 @@ class WakeOnDark:
             try:
                 performer.perform(Key(code=KeyCode.HOME))
             except Exception:
-                # A failed wake is a signal problem, not a crash: leave the
-                # state so the next poll retries after the cooldown.
+                # A failed wake is a signal problem, not a crash: back off
+                # for the full cooldown before trying again, like a success.
+                self._last_wake[seat_id] = now
                 self._dark_since[seat_id] = now
             else:
                 self._last_wake[seat_id] = now
