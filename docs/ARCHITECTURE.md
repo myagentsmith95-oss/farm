@@ -1,10 +1,10 @@
 # Android Device Farm — Project Documentation
 
 **Version:** 1.2 · December 1, 2026
-**Baselines:** farm repo @ `main` (memo V1.70, 664 tests green) ·
+**Baselines:** farm repo @ `main` (memo V1.71, 664 tests green) ·
 experiments repo `stop-esp32-s3-to-reboot` @ `c29950e` (working hardware proof)
 **Status as of:** 1 December 2026 — fix tasks 1–12 and the first W2 serial slice are
-complete (see the memo change log, C25–C94). The farm baseline is stated by memo version
+complete (see the memo change log, C25–C98). The farm baseline is stated by memo version
 and test count because a git hash goes stale on every merge; the experiments hash anchors
 the hardware facts in §§3–8, which were **not** changed by this status refresh.
 **Status labels used everywhere:** [proven] = runs on real hardware in experiments ·
@@ -272,10 +272,13 @@ Path: phone HDMI mirror → hub HDMI out → UVC card → host V4L2.
   Test: fraction of pixels with HSV saturation > 150 ≥ 0.35, and low column variance on a
   64×36 thumbnail. Working thresholds from the experiments.
 - **Active-area detection (this is the real "L2"):** a portrait phone sits centered with
-  black pillarboxes. Take the darkest 40×40 corner median as background; threshold = bg + 25
-  luma; columns/rows whose mean exceeds it bound the screen. Reject if empty (screen
-  off/locked) or wider than 60% of the frame (test pattern). Working example:
-  **494×1019 at offset (713, 0)** inside 1920×1080.
+  black pillarboxes. Detect the backlight floor, not brightness: panel pixels sit above
+  `gray > 3` (pillarboxes measure pure 0, darkest glass 4+, drawer raws 4 Dec 2026) while
+  pillarboxes stay black on any UI. Columns/rows with ≥25% floor coverage bound the
+  screen; reject if empty (screen off) or wider than 60% of the frame (test pattern).
+  The crop is vote-then-frozen per seat (`stable_area` over recent detections; a
+  sustained 10-vote shift relatches). Working example: **glass (713, 0, 1206, 1079)**,
+  served with an 8px margin, identical on both seats.
 - The crop is the vision input and the touch coordinate space (`RES` syncs them).
 - Operational requirements: phone **on, unlocked, mirroring**. Keep it awake via settings
   (no power control by decision). Screen off ⇒ no active area ⇒ seat not usable.
@@ -301,8 +304,9 @@ display pixels on the phone
 
 Reverse for vision: capture frame → crop active area → normalize to 0–1.
 Every stage is a fixed linear map. **There is no tap-grid calibration.** Alignment is:
-detect the crop correctly + send the matching `RES`. Rotation/landscape changes the crop;
-re-detect and re-`RES` (W2 verification item per phone model).
+detect the glass correctly + send the matching `RES`. Phones operate portrait only —
+no rotation support by owner decision (Dec 2026) — so one portrait calibration per
+phone model stands for the seat's life.
 
 ## 9. Host software: architecture & contracts [built]
 
@@ -388,7 +392,7 @@ green fix → memo row + audit update.
 | Serial v1 golden vectors + `esp32_serial` adapter | **[built]** protocol spec, 40 vectors, hardware-free tests |
 | udev / uvc_cv2 discovery + capture adapters | **[built]** software only; hardware verification pending (Stage 1) |
 | Runner, vision, console, calibration core | [designed] |
-| No-ADB phone acceptance, rotation, 50-seat scale, latency budget | [unverified] |
+| No-ADB phone acceptance (vertical-only), 50-seat scale, latency budget | [unverified] |
 
 ### 11.2 Verified defects — all closed
 
@@ -467,20 +471,31 @@ the no-reset open + BOOT monitoring; `uvc_cv2.py` with MJPG + no-signal + active
 `udev.py` with coldplug enumeration). Extend firmware: composite keyboard + consumer
 (HOME/BACK), heartbeat/STOP/dedup, version banner, PATH; golden vectors both sides.
 Task 13 acceptance on the **no-ADB phone**:
-- [ ] enumerates as a direct touch screen; tap lands correctly in all rotations
-- [ ] HOME/BACK via consumer keys; ENTER/DEL/TEXT in a text field (English IME)
+- [ ] enumerates as a direct touch screen; tap lands correctly in vertical orientation
+  (no rotation support — owner decision Dec 2026)
+- [ ] HOME via consumer key (proven both seats); BACK via nav-bar tap (consumer 0x224
+  is ignored by this ROM — C94); ENTER/DEL/TEXT in a text field (English IME)
 - [ ] recents via enrolled touch macro
 - [ ] zero resets across a full session; BOOT recovery re-handshakes and re-RESes
 - [ ] watchdog/STOP releases contacts mid-swipe; no stuck fingers
 - [x] all golden vectors green on Python and firmware (40/40 on both seats, 4 Dec 2026)
 
 Verification status (4 December 2026) — what was actually observed on hardware:
-taps land (rotations not tested); `KEY HOME` returns to home on both phones;
+taps land; `KEY HOME` returns to home on both phones;
 `TEXT hello world` types visibly and `KEY DEL 6` deletes visibly on both phones;
-BOOT recovery (forced reset → re-handshake → re-RES) verified; BACK/ENTER report
-`DONE` without a confirmed visible effect; recents opened via nav button (touch
-macro not enrolled); zero-reset soak, watchdog/STOP still open (STOP unimplemented).
-**W3:** capture loop in the farm + latency measurement (content-to-input for ADB seats).
+BOOT recovery (forced reset → re-handshake → re-RES) verified; recents opened via
+nav button (touch macro not enrolled); zero-reset soak, watchdog/STOP still open
+(STOP unimplemented). Rotations were never tested and are now out of scope
+(vertical-only operation, owner decision Dec 2026).
+Verification update (6 December 2026): `KEY BACK` (consumer 0x224) reports DONE
+but changes nothing on either phone (Play splash and drilled-in Connections
+submenu both unchanged); the on-screen `<-` and the bottom nav-bar `<`
+(`TAP 380 990`) both return correctly, so touch back works and only the HID
+mapping is ignored by this ROM. ENTER still open.
+**W3:** shared-frame access first — one opener per card with an HTTP snapshot endpoint
+so tools, vision and the browser drink from the same frames without contending on
+V4L2 (C97); then the capture loop in the farm + latency measurement
+(content-to-input for ADB seats).
 **W4:** runner v1 + overnight run. **W5:** Maa gate. **W9:** scale soak.
 
 ---
@@ -509,8 +524,8 @@ macro not enrolled); zero-reset soak, watchdog/STOP still open (STOP unimplement
 | TAP hold | default 200 ms; valid 20–5000 ms; ~20 ms report cadence during hold |
 | SWIPE | valid 16–10000 ms; steps = ms/8; ~8 ms/report; 5 send retries |
 | Lift-off | always attempted, 25 retries |
-| RES | 1..65535; proven flow = capture crop size (e.g. 494×1019) |
+| RES | 1..65535; per-seat geometry (C96): UVC seats sync `RES` to their measured crop, ADB seats use `wm size`. The global `--resolution` flag is deprecated and dies with the third phone. |
 | Capture | MJPG 1920×1080; ~2 s lock + 15 warm-up frames |
 | No-signal | sat>150 fraction ≥ 0.35 + low column variance |
-| Active area | corner-median bg + 25 luma; reject empty or >60% width |
+| Active area | backlight floor (`gray > 3`; pillarbox pure 0, darkest glass 4+); vote-then-freeze latch, 10-vote sustained shift relatches; reject empty or >60% width |
 | Boot | `BOOT touch-fw-2` banner; 3 s enumeration delay after USB.begin() |

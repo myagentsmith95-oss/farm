@@ -101,6 +101,8 @@ The overlay needs `action.performed` events, but nothing emits them yet (no Inpu
 
 The pump must handle `StaleFrame`/`CaptureError` (color bars / no signal) gracefully: show a "no signal — waiting for HDMI" state in the viewer and keep retrying, rather than dropping the WebSocket.
 
+**Shared frames (decided Dec 2026, C97):** V4L2 cards are single-open, so the pump is the *only* opener and every other reader subscribes to its frames instead of opening the device: the browser over the existing socket, verification/diagnostics tools over a new `GET /frame/{seat}` snapshot endpoint (JPEG + width/height/area/captured_ns), and vision in-process off the pump. No more stop-the-server-to-capture freezes. When the runner arrives it owns the grab loop (`CaptureHub`, same fan-out); the snapshot endpoint is the seam the tools keep.
+
 ---
 
 ## 5. Browser viewer
