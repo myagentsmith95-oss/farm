@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.78
-**Supersedes:** ADF-DEC-V1.77 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.79
+**Supersedes:** ADF-DEC-V1.78 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -120,6 +120,9 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C105 | Review v6 F1 fixed: the host receive path split on LF first and caps terminated lines at 160 (`_MAX_REPLY_CHARS`) instead of tripping a 96-char budget on the firmware's `# RECV:` echo of valid 83..91-char TEXT. EchoSerial fake + split-delivery test + `text_max_91` golden vector (46 total). | ch. 4A, review v6 | settled |
 | C106 | Review v6 F2+F3 fixed: `InMemoryEventLog` is internally locked (gapless unique seqs under 8-thread contention, tested); new viewers start at `latest_seq` instead of replaying history; retention optionally bounded (`max_events`, app uses 10000) with `since()` clamping to the retained suffix. Contract doc records multi-writer + retention semantics. | ch. 4, review v6 | settled |
 | C107 | Review v6 F4+F5 fixed: tools open boards with the no-reset path and handshake+RES before any swipe (refusing on BOOT/timeout); console captures wait for a frame newer than the swipe (`capture_fresh`, `require_fresh`). Collects the exclusive-lock hint, the always-RES rule, and the idle-pump freshness caveat in one place. | ch. 8, review v6 | settled |
+| C108 | Firmware touch-fw-3.3 (review v6 F6/L14): contact tracking is tip-truthful (`contact_count` derived, never stored; failed hard lifts set an unconfirmed flag), so the watchdog only fires on a real stuck contact — verified on hardware: no `# WDOG` after clean gestures. Command shapes are strict (trailing garbage rejected); 51 golden vectors pass on both boards. 3.3 flashed to both seats, VERSION verified. | ch. 4A, review v6 | settled |
+| C109 | App wiring follow-ups (review v6 F7): per-seat RES syncs to the measured crop at startup (verified live: both seats synced to 494x1080), firmware identity + mismatch warnings printed per seat, `--strict-version` fails closed on mismatch. | ch. 5, review v6 | settled |
+| C110 | Review v6 L-item sweep: error-first health checks with a 25 s budget; failed wake attempts respect the full cooldown; `--demo` validated positive with duplicate-seat rejection; evidence `keep<1` clamps instead of deleting the run; `GET /frame` sends no-store + validates content-type/payload; seat list exposes `last_error`; Jinja autoescape on with text-node HUD; tool serial opens use the no-reset path with handshake+RES; uvicorn pinned; golden-vector docs updated to 51. Deferred: OLED latch already covers L4-class blindness; LICENSE stays absent (owner); `String` buffer kept (overflow guard suffices at 96 chars). | ch. 4A/5/8, review v6 | settled |
 
 **Open items carried forward**
 

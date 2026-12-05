@@ -13,7 +13,7 @@ from tests.console.test_stream import jpeg_frame
 def make_args(**overrides):
     base = dict(host="127.0.0.1", port=8123, fps=10.0, idle_fps=20.0, seat=[], sim=False,
                 serial=[], resolution=[494, 1019], demo=None, raw=False,
-                wake_grace=30.0, wake_cooldown=300.0)
+                wake_grace=30.0, wake_cooldown=300.0, strict_version=False)
     base.update(overrides)
     return argparse.Namespace(**base)
 
@@ -87,7 +87,7 @@ def scripted_stream(seat_id, frames=None, fail=False):
 
 
 def test_health_check_does_not_reopen_or_leave_pumps_running():
-    live = scripted_stream("s1", [jpeg_frame(9, 1), jpeg_frame(9, 2)])
+    live = scripted_stream("s1", [jpeg_frame(9, ns) for ns in range(1, 1000)])
     dark = scripted_stream("s2", fail=True)
     live.start()
     dark.start()
@@ -99,3 +99,109 @@ def test_health_check_does_not_reopen_or_leave_pumps_running():
     finally:
         live.close()
         dark.close()
+
+
+class StubStream:
+    def __init__(self, frame=None):
+        self._frame = frame
+
+    @property
+    def latest(self):
+        return self._frame
+
+
+class StubBackend:
+    def __init__(self, width=494, height=1019):
+        self.width = width
+        self.height = height
+        self.synced = []
+        self.firmware_version = "touch-fw-3.3"
+        self.protocol_version = "serial_v1"
+        self.version_mismatch = None
+
+    def sync_resolution(self, w, h):
+        self.synced.append((w, h))
+        self.width, self.height = w, h
+
+
+def _area_frame(x0, y0, x1, y1):
+    import cv2
+    import numpy as np
+
+    from farm.contracts.frame import Frame, FrameSource
+
+    img = np.full((8, 8, 3), 9, dtype=np.uint8)
+    return Frame(width=x1 - x0 + 1, height=y1 - y0 + 1, captured_ns=1,
+                 source=FrameSource.UVC,
+                 data=cv2.imencode(".jpg", img)[1].tobytes(),
+                 area=(x0, y0, x1, y1))
+
+
+def test_sync_seat_geometry_updates_stale_res():
+    from farm.app import sync_seat_geometry
+
+    streams = {"s1": StubStream(_area_frame(0, 0, 509, 1079))}
+    backends = {"s1": StubBackend(494, 1019)}
+    notes = sync_seat_geometry(streams, backends, timeout_s=0.2)
+    assert backends["s1"].synced == [(510, 1080)]
+    assert any("510x1080" in note for note in notes)
+
+
+def test_sync_seat_geometry_skips_matching_and_dark_seats():
+    from farm.app import sync_seat_geometry
+
+    streams = {"s1": StubStream(_area_frame(0, 0, 493, 1018)), "s2": StubStream(None)}
+    backends = {"s1": StubBackend(494, 1019), "s2": StubBackend(494, 1019)}
+    notes = sync_seat_geometry(streams, backends, timeout_s=0.05)
+    assert backends["s1"].synced == []
+    assert backends["s2"].synced == []
+    assert any("already" in note for note in notes)
+    assert any("no frame" in note for note in notes)
+
+
+def test_report_versions_flags_mismatch():
+    from farm.app import report_versions
+
+    ok, bad = StubBackend(), StubBackend()
+    bad.version_mismatch = "version mismatch: got X, expected Y"
+    lines = report_versions({"s1": ok, "s2": bad})
+    assert lines[0] == "s1: firmware touch-fw-3.3 serial_v1"
+    assert lines[1].startswith("s2: WARNING")
+
+
+def test_parse_mapping_rejects_duplicates():
+    import pytest
+
+    from farm.app import parse_mapping
+
+    with pytest.raises(ValueError, match="duplicate"):
+        parse_mapping(["s1=/dev/video0", "s1=/dev/video2"], "VIDEO_DEV")
+
+
+def test_main_rejects_non_positive_demo():
+    import pytest
+
+    from farm.app import main
+
+    with pytest.raises(SystemExit):
+        main(["--sim", "--demo", "0"])
+    with pytest.raises(SystemExit):
+        main(["--sim", "--demo", "-4"])
+
+
+def test_health_check_prefers_current_error_over_stale_frame():
+    live = scripted_stream("s1", [jpeg_frame(9, 1)])
+    live.start()
+    try:
+        # Let the pump store one frame, then fail: latest is stale, error is new.
+        deadline = time.monotonic() + 2.0
+        while live.latest is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert live.latest is not None
+        deadline = time.monotonic() + 2.0
+        while live.last_error is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert live.last_error is not None
+        assert health_check({"s1": live}, timeout_s=2.0) == {"s1": "DARK"}
+    finally:
+        live.close()

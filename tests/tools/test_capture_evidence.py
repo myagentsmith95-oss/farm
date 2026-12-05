@@ -135,6 +135,17 @@ def test_prune_runs_keeps_only_newest(tmp_path):
     ]
 
 
+def test_prune_runs_never_deletes_the_run_just_written(tmp_path):
+    from tools.capture_evidence import prune_runs
+
+    run = tmp_path / "2026-12-05T12-00-00"
+    run.mkdir()
+    (run / "01-current.jpg").write_bytes(b"x")
+    prune_runs(tmp_path, keep=0)
+    assert run.exists()
+    assert (run / "01-current.jpg").exists()
+
+
 def test_seat_for_card_prefers_by_path_then_by_id():
     from tools.capture_evidence import seat_for_card
 

@@ -139,3 +139,41 @@ def test_recovery_resets_state_and_rewakes():
     clock.now += 11.0
     watcher.poll()
     assert len(backend.performed) == 2
+
+
+def test_failed_wake_backs_off_for_full_cooldown():
+    from farm.console.wake import WakeOnDark
+    from farm.control.input_router import ActionObserver
+    from farm.runner.event_log import InMemoryEventLog
+    from farm.testing.input import FakeInputBackend
+
+    class FailingBackend(FakeInputBackend):
+        def __init__(self):
+            super().__init__()
+            self.attempts = []
+
+        def perform(self, action):
+            self.attempts.append(action)
+            raise RuntimeError("gone")
+
+    clock = FakeClock()
+    backend = FailingBackend()
+    observer = ActionObserver(backend, InMemoryEventLog(), device_id="s1")
+    watcher = WakeOnDark(
+        {"s1": StubStream("NO_SIGNAL")},
+        {"s1": observer},
+        dark_grace_s=10.0,
+        cooldown_s=100.0,
+        poll_s=5.0,
+        clock=clock,
+    )
+    watcher.poll()          # t=0: dark, grace not met
+    clock.now += 11.0
+    watcher.poll()          # t=11: first attempt, fails
+    assert len(backend.attempts) == 1
+    clock.now += 11.0
+    watcher.poll()          # t=22: grace again, but cooldown active
+    assert len(backend.attempts) == 1
+    clock.now += 100.0
+    watcher.poll()          # t=122: cooldown over, attempt again
+    assert len(backend.attempts) == 2

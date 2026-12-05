@@ -97,6 +97,7 @@ def test_api_seats_reports_status():
         assert response.status_code == 200
         body = response.json()
         assert body["seats"][0]["id"] == "s1"
+        assert "last_error" in body["seats"][0]
 
 
 def test_snapshot_serves_latest_frame_with_geometry():
@@ -114,6 +115,7 @@ def test_snapshot_serves_latest_frame_with_geometry():
         response = client.get("/frame/s1")
         assert response.status_code == 200
         assert response.headers["content-type"] == "image/jpeg"
+        assert response.headers["cache-control"] == "no-store"
         assert response.content[:2] == b"\xff\xd8"
         assert response.headers["x-frame-width"] == "1920"
         assert response.headers["x-frame-height"] == "1080"
@@ -123,6 +125,25 @@ def test_snapshot_serves_latest_frame_with_geometry():
 def test_snapshot_unknown_seat_is_404():
     with make_client() as client:
         assert client.get("/frame/nope").status_code == 404
+
+
+def test_seat_id_is_html_escaped():
+    from farm.adapters.http_ws import create_app
+    from farm.console.stream import SeatStream
+
+    streams = {"<b>x</b>": SeatStream("<b>x</b>", cycling(9), fps=50.0)}
+    streams["<b>x</b>"].start()
+    try:
+        with TestClient(create_app(streams)) as client:
+            html = client.get("/").text
+            assert "<b>x</b>" not in html
+            assert "&lt;b&gt;x&lt;/b&gt;" in html
+            focus = client.get("/seat/%3Cb%3Ex%3C/b%3E")
+            assert focus.status_code in (200, 404)
+            if focus.status_code == 200:
+                assert "<b>x</b>" not in focus.text
+    finally:
+        streams["<b>x</b>"].close()
 
 
 def test_snapshot_without_frame_is_503():

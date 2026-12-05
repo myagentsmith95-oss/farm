@@ -1,10 +1,10 @@
 # Android Device Farm — Project Documentation
 
 **Version:** 1.2 · December 1, 2026
-**Baselines:** farm repo @ `main` (memo V1.78, 705 tests green) ·
+**Baselines:** farm repo @ `main` (memo V1.79, 721 tests green) ·
 experiments repo `stop-esp32-s3-to-reboot` @ `c29950e` (working hardware proof)
 **Status as of:** 1 December 2026 — fix tasks 1–12 and the first W2 serial slice are
-complete (see the memo change log, C25–C107). The farm baseline is stated by memo version
+complete (see the memo change log, C25–C110). The farm baseline is stated by memo version
 and test count because a git hash goes stale on every merge; the experiments hash anchors
 the hardware facts in §§3–8, which were **not** changed by this status refresh.
 **Status labels used everywhere:** [proven] = runs on real hardware in experiments ·
@@ -237,9 +237,16 @@ fixed in the base: `ms < 8` caused divide-by-zero → chip reset; minimum is now
   on recovery); action IDs stay future work for a retrying runner.
 - `PATH x1 y1 x2 y2 ms hold` (swipe + end-hold + lift); `KEY`, `TEXT`, consumer
   `HOME`/`BACK` shipped earlier; optional `PINCH` still open.
-- `protocol/serial_v1.md` + `serial_vectors.json`: 45 golden vectors for every
+- `protocol/serial_v1.md` + `serial_vectors.json`: 51 golden vectors for every
   command, boundary coordinates, min/max durations, invalid inputs. Python encoder
   and firmware run the same vectors.
+
+**touch-fw-3.3 deltas (review v6):** contact tracking is tip-truthful
+(`contact_count` derived, never stored; a failed hard lift sets an
+unconfirmed-contact flag) so the watchdog only fires on a real stuck contact
+(`# WDOG release` vs `# WDOG release failed`) — no more log spam after every
+gesture. Command shapes are strict: trailing garbage after RES/SWIPE/TAP/PATH/KEY
+fields is rejected (`ERR unknown command`); TEXT keeps rest-of-line parsing.
 
 ## 6. The no-reset serial discipline [proven — critical]
 
@@ -483,14 +490,15 @@ Task 13 acceptance on the **no-ADB phone**:
 - [ ] recents via enrolled touch macro
 - [ ] zero resets across a full session; BOOT recovery re-handshakes and re-RESes
 - [ ] watchdog/STOP releases contacts (implemented: boot release + silence-with-contacts-down release; STOP verified idle on both seats)
-- [x] all golden vectors green on Python and firmware (40/40 on both seats, 4 Dec 2026)
+- [x] all golden vectors green on Python and firmware (51/51 on both seats, 6 Dec 2026, touch-fw-3.3)
 
 Verification status (4 December 2026) — what was actually observed on hardware:
 taps land; `KEY HOME` returns to home on both phones;
 `TEXT hello world` types visibly and `KEY DEL 6` deletes visibly on both phones;
 BOOT recovery (forced reset → re-handshake → re-RES) verified; recents opened via
-nav button (touch macro not enrolled); zero-reset soak, watchdog/STOP still open
-(STOP unimplemented). Rotations were never tested and are now out of scope
+nav button (touch macro not enrolled); zero-reset soak still open. STOP verified idle
+on both seats; the 3.3 watchdog only fires on a real stuck contact (verified: no
+spurious release after gestures). Rotations were never tested and are now out of scope
 (vertical-only operation, owner decision Dec 2026).
 Verification update (6 December 2026): `KEY BACK` (consumer 0x224) reports DONE
 but changes nothing on either phone (Play splash and drilled-in Connections

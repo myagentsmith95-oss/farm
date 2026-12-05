@@ -44,7 +44,10 @@ def parse_mapping(entries: Sequence[str], what: str) -> dict[str, str]:
         seat_id, value = entry.split("=", 1)
         if not seat_id.strip() or not value.strip():
             raise ValueError(f"empty side in seat mapping {entry!r}")
-        result[seat_id.strip()] = value.strip()
+        seat_id = seat_id.strip()
+        if seat_id in result:
+            raise ValueError(f"duplicate seat id in {what} mapping: {seat_id!r}")
+        result[seat_id] = value.strip()
     return result
 
 
@@ -94,6 +97,7 @@ class Rig:
     )
     raw: bool = False
     watcher: WakeOnDark | None = None
+    backends: dict[str, Esp32SerialBackend] = field(default_factory=dict)
     _teardown: list[Callable[[], None]] = field(default_factory=list)
 
     def close(self) -> None:
@@ -120,66 +124,126 @@ def _match_card(key: str, cards: Mapping[str, CaptureDevice]) -> CaptureDevice |
     return hits[0] if len(hits) == 1 else None
 
 
+def sync_seat_geometry(
+    streams: Mapping[str, SeatStream],
+    backends: Mapping[str, Esp32SerialBackend],
+    timeout_s: float = 8.0,
+) -> list[str]:
+    """Sync each serial seat's RES to its measured crop; returns log lines.
+
+    Must run before the watcher/demo threads start: RES is a serial command
+    and the backend contract is single-caller. Seats with no fresh frame
+    (dark) keep the configured RES and are reported, not failed.
+    """
+    notes: list[str] = []
+    deadline = time.monotonic() + timeout_s
+    for seat_id, backend in backends.items():
+        stream = streams.get(seat_id)
+        frame = None
+        while time.monotonic() < deadline and frame is None:
+            latest = stream.latest if stream is not None else None
+            if latest is not None and latest.area is not None:
+                frame = latest
+            else:
+                time.sleep(0.05)
+        if frame is None or frame.area is None:
+            notes.append(f"{seat_id}: no frame yet, keeping configured RES")
+            continue
+        x0, y0, x1, y1 = frame.area
+        width, height = x1 - x0 + 1, y1 - y0 + 1
+        if (width, height) == (backend.width, backend.height):
+            notes.append(f"{seat_id}: RES already {width}x{height}")
+            continue
+        try:
+            backend.sync_resolution(width, height)
+        except (OSError, RuntimeError, FarmError) as exc:
+            raise RuntimeError(f"seat {seat_id}: RES sync failed: {exc}") from exc
+        notes.append(f"{seat_id}: RES synced to measured crop {width}x{height}")
+    return notes
+
+
+def report_versions(backends: Mapping[str, Esp32SerialBackend]) -> list[str]:
+    """One human-readable line per board: identity or mismatch warning."""
+    lines: list[str] = []
+    for seat_id, backend in backends.items():
+        if backend.version_mismatch:
+            lines.append(f"{seat_id}: WARNING {backend.version_mismatch}")
+        else:
+            fw = backend.firmware_version or "unknown"
+            proto = f" {backend.protocol_version}" if backend.protocol_version else ""
+            lines.append(f"{seat_id}: firmware {fw}{proto}")
+    return lines
+
+
 def build_rig(args: argparse.Namespace) -> Rig:
     """Wire seats, observers and the demo loop. Raises on bad config."""
     rig = Rig()
-    serials = parse_mapping(args.serial, "PORT")
-    width, height = (int(v) for v in args.resolution)
-    if args.sim:
-        observer = ActionObserver(FakeInputBackend(), rig.log, device_id="sim-0")
-        rig.streams["sim-0"] = SeatStream(
-            "sim-0", make_sim_refresh(), fps=args.fps, idle_fps=args.idle_fps
+    try:
+        serials = parse_mapping(args.serial, "PORT")
+        width, height = (int(v) for v in args.resolution)
+        if args.sim:
+            observer = ActionObserver(FakeInputBackend(), rig.log, device_id="sim-0")
+            rig.streams["sim-0"] = SeatStream(
+                "sim-0", make_sim_refresh(), fps=args.fps, idle_fps=args.idle_fps
+            )
+            rig.streams["sim-0"].start()
+            rig._teardown.append(rig.streams["sim-0"].close)
+            _maybe_start_demo(rig, [(observer, args.demo if args.demo else 1.0)])
+            return rig
+        cards = {c.by_id: c for c in enumerate_capture_cards()}
+        boards = enumerate_esp32()
+        observed: list[tuple[ActionObserver, float]] = []
+        wakers: dict[str, ActionObserver] = {}
+        for seat_id, key in parse_mapping(args.seat, "VIDEO_DEV").items():
+            card = _match_card(key, cards)
+            if card is None:
+                raise ValueError(f"no capture card matches {key!r}")
+            source = UvcCaptureSource(card.video_dev, crop=not args.raw)
+            source.start()
+            rig._teardown.append(source.close)
+            rig.streams[seat_id] = SeatStream(
+                seat_id, source.refresh, fps=args.fps, idle_fps=args.idle_fps
+            )
+            rig.streams[seat_id].start()
+            rig._teardown.append(rig.streams[seat_id].close)
+            rig.raw = bool(args.raw)
+            if seat_id in serials:
+                board = _match_board(serials[seat_id], boards)
+                if board is None:
+                    raise ValueError(f"no ESP32 board matches {serials[seat_id]!r}")
+                try:
+                    handle = open_esp32_no_reset(board.port, baud=115200, timeout=1.0)
+                    hid = Esp32SerialBackend(
+                        handle, width, height, strict_version=args.strict_version
+                    )
+                    hid.handshake()
+                    hid.sync_resolution()
+                except (OSError, RuntimeError, FarmError) as exc:
+                    raise RuntimeError(f"seat {seat_id}: board failed: {exc}") from exc
+                rig.backends[seat_id] = hid
+                observer = ActionObserver(hid, rig.log, device_id=seat_id)
+                rig._teardown.append(hid.close)
+                observed.append((observer, args.demo))
+                wakers[seat_id] = observer
+        if not rig.streams:
+            raise ValueError("no seats: pass --seat ID=VIDEO_DEV or --sim")
+        for note in sync_seat_geometry(rig.streams, rig.backends):
+            print(f"  {note}")
+        rig.watcher = WakeOnDark(
+            rig.streams,
+            wakers,
+            dark_grace_s=args.wake_grace,
+            cooldown_s=args.wake_cooldown,
         )
-        rig.streams["sim-0"].start()
-        rig._teardown.append(rig.streams["sim-0"].close)
-        _maybe_start_demo(rig, [(observer, args.demo if args.demo else 1.0)])
+        rig.watcher.start()
+        rig._teardown.append(rig.watcher.stop)
+        _maybe_start_demo(
+            rig, [(o, interval) for o, interval in observed if interval is not None]
+        )
         return rig
-    cards = {c.by_id: c for c in enumerate_capture_cards()}
-    boards = enumerate_esp32()
-    observed: list[tuple[ActionObserver, float]] = []
-    wakers: dict[str, ActionObserver] = {}
-    for seat_id, key in parse_mapping(args.seat, "VIDEO_DEV").items():
-        card = _match_card(key, cards)
-        if card is None:
-            raise ValueError(f"no capture card matches {key!r}")
-        source = UvcCaptureSource(card.video_dev, crop=not args.raw)
-        source.start()
-        rig._teardown.append(source.close)
-        rig.streams[seat_id] = SeatStream(
-            seat_id, source.refresh, fps=args.fps, idle_fps=args.idle_fps
-        )
-        rig.streams[seat_id].start()
-        rig._teardown.append(rig.streams[seat_id].close)
-        rig.raw = bool(args.raw)
-        if seat_id in serials:
-            board = _match_board(serials[seat_id], boards)
-            if board is None:
-                raise ValueError(f"no ESP32 board matches {serials[seat_id]!r}")
-            try:
-                handle = open_esp32_no_reset(board.port, baud=115200, timeout=1.0)
-                hid = Esp32SerialBackend(handle, width, height)
-                hid.handshake()
-                hid.sync_resolution()
-            except (OSError, RuntimeError, FarmError) as exc:
-                raise RuntimeError(f"seat {seat_id}: board failed: {exc}") from exc
-            observer = ActionObserver(hid, rig.log, device_id=seat_id)
-            rig._teardown.append(hid.close)
-            observed.append((observer, args.demo))
-            wakers[seat_id] = observer
-    if not rig.streams:
-        raise ValueError("no seats: pass --seat ID=VIDEO_DEV or --sim")
-    rig.watcher = WakeOnDark(
-        rig.streams,
-        wakers,
-        dark_grace_s=args.wake_grace,
-        cooldown_s=args.wake_cooldown,
-    )
-    rig.watcher.start()
-    rig._teardown.append(rig.watcher.stop)
-    _maybe_start_demo(
-        rig, [(o, interval) for o, interval in observed if interval is not None]
-    )
-    return rig
+    except Exception:
+        rig.close()
+        raise
 
 
 def _maybe_start_demo(
@@ -216,7 +280,7 @@ def _demo_loop(
 def health_check(
     streams: Mapping[str, SeatStream],
     *,
-    timeout_s: float = 10.0,
+    timeout_s: float = 25.0,
     poll_s: float = 0.2,
 ) -> dict[str, str]:
     """Verify every seat's HDMI path before the session: subscribe, wait for a
@@ -225,6 +289,9 @@ def health_check(
     dark seats on its own, and a close/reopen cycle is not offered because
     the adapter treats closed as terminal and replugged nodes need
     re-resolution — neither justified without an observed case demanding it.
+    The budget exceeds the adapter's signal timeout so a dark seat reports
+    DARK rather than UNKNOWN; a recorded error wins over a stale frame so a
+    seat that died after its first frame does not read LIVE.
     Returns seat_id -> status."""
     subscribers = {seat_id: stream.subscribe() for seat_id, stream in streams.items()}
     try:
@@ -234,11 +301,11 @@ def health_check(
         while pending and time.monotonic() < deadline:
             for seat_id in list(pending):
                 stream = streams[seat_id]
-                if stream.latest is not None:
-                    status[seat_id] = "LIVE"
-                    pending.discard(seat_id)
-                elif stream.last_error is not None:
+                if stream.last_error is not None:
                     status[seat_id] = "DARK"
+                    pending.discard(seat_id)
+                elif stream.latest is not None:
+                    status[seat_id] = "LIVE"
                     pending.discard(seat_id)
             time.sleep(poll_s)
         for seat_id in pending:
@@ -265,16 +332,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--resolution", nargs=2, type=int, default=[494, 1019], metavar=("W", "H"))
     parser.add_argument("--demo", type=float, default=None, metavar="SECONDS",
                         help="opt-in demo traffic between actions; off unless given")
+    parser.add_argument("--strict-version", action="store_true",
+                        help="refuse to run seats whose firmware identity mismatches")
     parser.add_argument("--sim", action="store_true", help="one synthetic seat, no hardware")
     parser.add_argument("--raw", action="store_true",
                         help="serve whole uncropped captures; no limits from the detector")
     args = parser.parse_args(argv)
+    if args.demo is not None and args.demo <= 0:
+        parser.error("--demo must be a positive number of seconds")
     try:
         rig = build_rig(args)
     except (ValueError, OSError, RuntimeError) as exc:
         print(f"setup error: {exc}")
         return 2
     print(f"serving {len(rig.streams)} seat(s): {', '.join(rig.streams)}")
+    for line in report_versions(rig.backends):
+        print(f"  {line}")
     print("checking HDMI paths before serving...")
     for seat_id, state in health_check(rig.streams).items():
         print(f"  {seat_id}: {state}")

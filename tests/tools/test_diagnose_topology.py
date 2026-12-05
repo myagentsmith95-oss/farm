@@ -179,7 +179,7 @@ def test_handshake_and_res_syncs_coordinate_space():
 def test_handshake_and_res_refuses_on_boot():
     from tools.diagnose_topology import handshake_and_res
 
-    serial = FakeSerial([b"BOOT touch-fw-3.2\n", b"READY\n", b"OK\n"])
+    serial = FakeSerial([b"BOOT touch-fw-3.3\n", b"READY\n", b"OK\n"])
     assert handshake_and_res(serial, 494, 1019) is False
 
 

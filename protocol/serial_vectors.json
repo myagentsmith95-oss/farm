@@ -594,7 +594,7 @@
         "line": "VERSION"
       },
       "host": "VERSION",
-      "board": "OK touch-fw-3.2 serial_v1",
+      "board": "OK touch-fw-3.3 serial_v1",
       "note": "firmware + protocol identity at handshake (O6)"
     },
     {
@@ -671,6 +671,76 @@
       "note": "hold above 5000 ms rejected"
     },
     {
+      "id": "res_trailing",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "raw",
+        "line": "RES 494 1019 xyz"
+      },
+      "host": "RES 494 1019 xyz",
+      "board": "ERR unknown command",
+      "note": "trailing garbage is not a RES"
+    },
+    {
+      "id": "tap_trailing",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "raw",
+        "line": "TAP 10 20 xyz"
+      },
+      "host": "TAP 10 20 xyz",
+      "board": "ERR unknown command",
+      "note": "trailing garbage is not a TAP"
+    },
+    {
+      "id": "swipe_trailing",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "raw",
+        "line": "SWIPE 10 10 100 100 500 xyz"
+      },
+      "host": "SWIPE 10 10 100 100 500 xyz",
+      "board": "ERR unknown command",
+      "note": "trailing garbage is not a SWIPE"
+    },
+    {
+      "id": "path_trailing",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "raw",
+        "line": "PATH 247 950 247 400 400 600 xyz"
+      },
+      "host": "PATH 247 950 247 400 400 600 xyz",
+      "board": "ERR unknown command",
+      "note": "trailing garbage is not a PATH"
+    },
+    {
+      "id": "key_trailing",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "raw",
+        "line": "KEY HOME xyz"
+      },
+      "host": "KEY HOME xyz",
+      "board": "ERR unknown command",
+      "note": "trailing garbage is not a KEY"
+    },
+    {
       "id": "boot_banner",
       "res": [
         494,
@@ -680,7 +750,7 @@
         "name": "boot"
       },
       "host": null,
-      "board": "BOOT touch-fw-3.2 reset=POWERON",
+      "board": "BOOT touch-fw-3.3 reset=POWERON",
       "note": "board-initiated on every restart; reset token varies (POWERON/SW_CPU/BROWNOUT/watchdog...). The runner passes this case by observing NO unexpected BOOT, not by matching this string; an unexpected BOOT means a reset"
     }
   ]

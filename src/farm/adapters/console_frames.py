@@ -10,6 +10,8 @@ from __future__ import annotations
 import urllib.error
 import urllib.request
 
+from pydantic import ValidationError
+
 from farm.contracts.errors import CaptureError, StaleFrame
 from farm.contracts.frame import Frame, FrameSource
 
@@ -24,6 +26,11 @@ def fetch_frame(base_url: str, seat_id: str, timeout_s: float = 5.0) -> Frame:
     url = f"{base_url.rstrip('/')}/frame/{seat_id}"
     try:
         with urllib.request.urlopen(url, timeout=timeout_s) as response:
+            content_type = response.headers.get("Content-Type", "")
+            if "image/" not in content_type:
+                raise CaptureError(
+                    f"snapshot at {url!r} is not an image: {content_type!r}"
+                )
             data = response.read()
             headers = response.headers
     except urllib.error.HTTPError as exc:
@@ -59,11 +66,14 @@ def fetch_frame(base_url: str, seat_id: str, timeout_s: float = 5.0) -> Frame:
             area = (parts[0], parts[1], parts[2], parts[3])
         except ValueError as exc:
             raise CaptureError(f"bad X-Frame-Area {raw_area!r}: {exc}") from exc
-    return Frame(
-        width=width,
-        height=height,
-        captured_ns=captured_ns,
-        source=source,
-        data=data,
-        area=area,
-    )
+    try:
+        return Frame(
+            width=width,
+            height=height,
+            captured_ns=captured_ns,
+            source=source,
+            data=data,
+            area=area,
+        )
+    except ValidationError as exc:
+        raise CaptureError(f"invalid snapshot frame: {exc}") from exc

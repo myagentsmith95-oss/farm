@@ -22,7 +22,7 @@ _MAX_LINE_CHARS = 96  # host→board command budget; the send side enforces it
 # command (8 + 96). Inbound lines are capped here, not at 96: a TEXT payload
 # of 83..91 chars is valid, but its echo would trip a 96-char receive cap.
 _MAX_REPLY_CHARS = 160
-_EXPECTED_FW = "touch-fw-3.2"
+_EXPECTED_FW = "touch-fw-3.3"
 _EXPECTED_PROTO = "serial_v1"
 _PING_INTERVAL_S = 0.5
 _POLL_S = 0.002
