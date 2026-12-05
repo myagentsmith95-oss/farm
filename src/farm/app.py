@@ -227,8 +227,9 @@ def build_rig(args: argparse.Namespace) -> Rig:
                 wakers[seat_id] = observer
         if not rig.streams:
             raise ValueError("no seats: pass --seat ID=VIDEO_DEV or --sim")
-        for note in sync_seat_geometry(rig.streams, rig.backends):
-            print(f"  {note}")
+        if args.resync:
+            for note in sync_seat_geometry(rig.streams, rig.backends):
+                print(f"  {note}")
         rig.watcher = WakeOnDark(
             rig.streams,
             wakers,
@@ -334,6 +335,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="opt-in demo traffic between actions; off unless given")
     parser.add_argument("--strict-version", action="store_true",
                         help="refuse to run seats whose firmware identity mismatches")
+    parser.add_argument("--resync", action="store_true",
+                        help="re-sync each seat's RES to its measured crop at startup; "
+                        "off by default so calibrated coordinates keep working")
     parser.add_argument("--sim", action="store_true", help="one synthetic seat, no hardware")
     parser.add_argument("--raw", action="store_true",
                         help="serve whole uncropped captures; no limits from the detector")

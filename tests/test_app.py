@@ -13,7 +13,8 @@ from tests.console.test_stream import jpeg_frame
 def make_args(**overrides):
     base = dict(host="127.0.0.1", port=8123, fps=10.0, idle_fps=20.0, seat=[], sim=False,
                 serial=[], resolution=[494, 1019], demo=None, raw=False,
-                wake_grace=30.0, wake_cooldown=300.0, strict_version=False)
+                wake_grace=30.0, wake_cooldown=300.0, strict_version=False,
+                resync=False)
     base.update(overrides)
     return argparse.Namespace(**base)
 
