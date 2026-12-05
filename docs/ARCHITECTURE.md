@@ -1,10 +1,10 @@
 # Android Device Farm — Project Documentation
 
 **Version:** 1.2 · December 1, 2026
-**Baselines:** farm repo @ `main` (memo V1.69, 664 tests green) ·
+**Baselines:** farm repo @ `main` (memo V1.70, 664 tests green) ·
 experiments repo `stop-esp32-s3-to-reboot` @ `c29950e` (working hardware proof)
 **Status as of:** 1 December 2026 — fix tasks 1–12 and the first W2 serial slice are
-complete (see the memo change log, C25–C93). The farm baseline is stated by memo version
+complete (see the memo change log, C25–C94). The farm baseline is stated by memo version
 and test count because a git hash goes stale on every merge; the experiments hash anchors
 the hardware facts in §§3–8, which were **not** changed by this status refresh.
 **Status labels used everywhere:** [proven] = runs on real hardware in experiments ·
@@ -172,7 +172,7 @@ control (page 0x0C).
 |---|---|---|
 | `KEY ENTER` / `KEY DEL` (backspace) | keyboard 0x28 / 0x2A | [designed] |
 | `TEXT "ascii"` | keyboard, US layout | [designed]; ASCII only, reject non-ASCII |
-| `KEY HOME` / `KEY BACK` | consumer AC Home 0x223 / AC Back 0x224 | [designed]; verify per ROM in W2 |
+| `KEY HOME` / `KEY BACK` | consumer AC Home 0x223 / AC Back 0x224 | HOME proven both seats; BACK reports DONE but is ignored by this ROM (verified 6 Dec 2026, both seats — use the nav-bar tap) |
 | ESC, TAB, arrows | keyboard | optional, cheap once the keyboard exists |
 
 **Removed by decision (Nov 22): POWER, VOLUME_UP/DOWN, MUTE, media keys.** No power or
