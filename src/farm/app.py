@@ -26,6 +26,7 @@ from farm.adapters.udev import (
 )
 from farm.adapters.uvc_cv2 import UvcCaptureSource
 from farm.console.stream import SeatStream
+from farm.console.wake import WakeOnDark
 from farm.contracts.actions import Action, Swipe, Tap
 from farm.contracts.errors import FarmError
 from farm.contracts.frame import Frame, FrameSource
@@ -90,6 +91,7 @@ class Rig:
     streams: dict[str, SeatStream] = field(default_factory=dict)
     log: InMemoryEventLog = field(default_factory=InMemoryEventLog)
     raw: bool = False
+    watcher: WakeOnDark | None = None
     _teardown: list[Callable[[], None]] = field(default_factory=list)
 
     def close(self) -> None:
@@ -133,6 +135,7 @@ def build_rig(args: argparse.Namespace) -> Rig:
     cards = {c.by_id: c for c in enumerate_capture_cards()}
     boards = enumerate_esp32()
     observed: list[tuple[ActionObserver, float]] = []
+    wakers: dict[str, ActionObserver] = {}
     for seat_id, key in parse_mapping(args.seat, "VIDEO_DEV").items():
         card = _match_card(key, cards)
         if card is None:
@@ -160,8 +163,17 @@ def build_rig(args: argparse.Namespace) -> Rig:
             observer = ActionObserver(hid, rig.log, device_id=seat_id)
             rig._teardown.append(hid.close)
             observed.append((observer, args.demo))
+            wakers[seat_id] = observer
     if not rig.streams:
         raise ValueError("no seats: pass --seat ID=VIDEO_DEV or --sim")
+    rig.watcher = WakeOnDark(
+        rig.streams,
+        wakers,
+        dark_grace_s=args.wake_grace,
+        cooldown_s=args.wake_cooldown,
+    )
+    rig.watcher.start()
+    rig._teardown.append(rig.watcher.stop)
     _maybe_start_demo(
         rig, [(o, interval) for o, interval in observed if interval is not None]
     )
@@ -242,6 +254,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--fps", type=float, default=10.0)
     parser.add_argument("--idle-fps", type=float, default=1.0,
                         help="pump rate with no viewers: keeps HDMI hot")
+    parser.add_argument("--wake-grace", type=float, default=30.0,
+                        help="seconds of NO_SIGNAL before one automatic HOME key")
+    parser.add_argument("--wake-cooldown", type=float, default=300.0,
+                        help="minimum seconds between automatic wakes per seat")
     parser.add_argument("--seat", action="append", default=[], help="ID=VIDEO_DEV (repeatable)")
     parser.add_argument("--serial", action="append", default=[], help="ID=PORT, opt-in HID input (repeatable)")
     parser.add_argument("--resolution", nargs=2, type=int, default=[494, 1019], metavar=("W", "H"))
