@@ -127,7 +127,7 @@ class ChoppedSerial(FakeEsp32Serial):
 def test_vectors_are_well_formed():
     assert VECTORS["protocol"] == "serial_v1"
     ids = [case["id"] for case in CASES]
-    assert len(ids) == len(set(ids)) == 45
+    assert len(ids) == len(set(ids)) == 46
     for case in CASES:
         assert {"id", "res", "command", "host", "board"} <= set(case)
         if case["host"] is None:
@@ -333,7 +333,7 @@ def test_firmware_text_parser_accepts_the_rest_of_the_line():
 def test_line_buffer_is_capped_and_flags_rehandshake():
     serial, backend = make_backend()
     serial.feed("X" * 200)
-    with pytest.raises(InputError, match="96"):
+    with pytest.raises(InputError, match="160"):
         backend.perform(Tap(x=0, y=0))
     assert backend.needs_rehandshake is True
 
@@ -542,3 +542,32 @@ def test_stop_after_close_raises_input_error():
     with pytest.raises(InputError):
         backend.stop()
     assert serial.sent == []
+
+
+class EchoSerial(FakeEsp32Serial):
+    """Mirrors the firmware's `# RECV:` echo before answering, like hardware."""
+
+    def write(self, data: bytes) -> int:
+        result = super().write(data)
+        line = data.decode("ascii").rstrip("\n")
+        self.feed(f"# RECV: {line}")
+        if line.startswith("TEXT "):
+            self.feed("DONE")
+        return result
+
+
+@pytest.mark.parametrize("size", [82, 83, 91])
+def test_long_text_survives_the_boards_recv_echo(size):
+    serial, backend = EchoSerial(), None
+    backend = Esp32SerialBackend(serial, width=494, height=1019, timeout_s=0.5)
+    backend.perform(Text(value="a" * size))
+    assert serial.sent == [f"TEXT {'a' * size}\n".encode("ascii")]
+    assert backend.needs_rehandshake is False
+
+
+def test_split_line_arrival_still_assembles_before_cap_check():
+    serial = FakeEsp32Serial()
+    backend = Esp32SerialBackend(serial, width=494, height=1019, timeout_s=0.5)
+    line = b"# RECV: TEXT " + b"a" * 91 + b"\n"
+    serial._inbound = deque([line[:60], line[60:]])
+    assert backend._next_line() == f"# RECV: TEXT {'a' * 91}"

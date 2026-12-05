@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.76
-**Supersedes:** ADF-DEC-V1.75 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.78
+**Supersedes:** ADF-DEC-V1.77 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -116,6 +116,10 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C101 | Recents macro settled on camera: `PATH` swipe-up-hold opens the app drawer on these 3-button-nav phones (system consumes the gesture), so the enrolled recents macro is the nav-bar `|||` tap at (111, 990) — tapped live, Recents overview with `Close all` confirmed on screenshot, both phones parked at Home after. `PATH` stays as the generic swipe-hold primitive for gesture-nav devices. | §15, O8 | settled |
 | C102 | ENTER key physically proven on both seats: drawer search + `TEXT maps` + first `KEY ENTER` moves focus to the Maps result, second `KEY ENTER` launches Maps (onboarding screen on camera). Standard hardware-keyboard focus-then-activate, not a defect. Both phones parked at Home after. | ch. 4A, S15 | settled |
 | C103 | Tools read frames over HTTP: `adapters/console_frames.fetch_frame` + `GET /frame/{seat}` snapshot endpoint (verified live: 200 + geometry headers, decodes to the served crop). `diagnose_topology --console/--seat-map` probes cards via snapshots with the same ACTIVE/UNSTABLE/NO_SIGNAL/BLACK verdicts; `capture_evidence --console/--seat-map` grabs evidence the same way (verified: 6 evidence JPEGs both seats, server streaming throughout, zero browser freeze). Unmapped cards fall back to direct open with an explicit note. 503s now carry the pump's reason so tools classify without touching devices. | ch. 5, C97 | settled |
+| C104 | Tools migrated to snapshots (F4/F5 live): `diagnose --console/--seat-map` probes cards via HTTP with identical verdicts; `capture_evidence --console` grabs via snapshot with per-shot freshness wait (`captured_ns` newer than the swipe); serial opens use the no-reset path with mandatory PING/RES handshake before any swipe. Verified live with the server streaming throughout: RESULT OK, 0 BOOTs, HID DONE, ACTIVE/ACTIVE. | ch. 5, ch. 8 | settled |
+| C105 | Review v6 F1 fixed: the host receive path split on LF first and caps terminated lines at 160 (`_MAX_REPLY_CHARS`) instead of tripping a 96-char budget on the firmware's `# RECV:` echo of valid 83..91-char TEXT. EchoSerial fake + split-delivery test + `text_max_91` golden vector (46 total). | ch. 4A, review v6 | settled |
+| C106 | Review v6 F2+F3 fixed: `InMemoryEventLog` is internally locked (gapless unique seqs under 8-thread contention, tested); new viewers start at `latest_seq` instead of replaying history; retention optionally bounded (`max_events`, app uses 10000) with `since()` clamping to the retained suffix. Contract doc records multi-writer + retention semantics. | ch. 4, review v6 | settled |
+| C107 | Review v6 F4+F5 fixed: tools open boards with the no-reset path and handshake+RES before any swipe (refusing on BOOT/timeout); console captures wait for a frame newer than the swipe (`capture_fresh`, `require_fresh`). Collects the exclusive-lock hint, the always-RES rule, and the idle-pump freshness caveat in one place. | ch. 8, review v6 | settled |
 
 **Open items carried forward**
 

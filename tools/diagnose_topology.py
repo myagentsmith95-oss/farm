@@ -68,8 +68,52 @@ def _wait_for_done(handle, wait_s: float) -> bool:
 
 
 def open_board(port: str):
-    """Plain pyserial handle for an explicit diagnostic action."""
-    return pyserial.Serial(port, 115200, timeout=0.2, dsrdtr=False)
+    """No-reset open for an explicit diagnostic action (never a session open).
+
+    The farm's transistors reset the board when DTR/RTS toggle, so tools use
+    the same no-reset open as the app. If another process holds the port
+    (e.g. the console serving this seat with `--serial`), say so plainly.
+    """
+    try:
+        return open_esp32_no_reset(port, baud=115200, timeout=0.2)
+    except OSError as exc:
+        print(
+            f"  cannot open {port} ({exc}); if the console serves this seat, "
+            "restart it without `--serial` for the seat first"
+        )
+        raise
+
+
+def handshake_and_res(handle, width: int, height: int, wait_s: float = 5.0) -> bool:
+    """PING until READY then send RES, so swipes use a declared space.
+
+    Returns False on a BOOT banner or timeout instead of injecting with an
+    unknown coordinate space (a reset board falls back to 720x1480 and every
+    tap would silently land wrong).
+    """
+    deadline = time.monotonic() + wait_s
+    next_ping = 0.0
+    ready = False
+    res_sent = False
+    while time.monotonic() < deadline:
+        now = time.monotonic()
+        if not ready and now >= next_ping:
+            handle.write(b"PING\n")
+            next_ping = now + 0.5
+        raw = handle.readline()
+        if not raw:
+            time.sleep(0.01)
+            continue
+        text = raw.decode("utf-8", errors="ignore").strip()
+        if text.startswith("BOOT "):
+            return False
+        if text == "READY" and not ready:
+            ready = True
+            handle.write(f"RES {width} {height}\n".encode("ascii"))
+            res_sent = True
+        elif text == "OK" and res_sent:
+            return True
+    return False
 
 
 def swipe_step(handle, x: int, y1: int, y2: int, ms: int = 500, wait_s: float = 5.0) -> bool:
@@ -339,9 +383,13 @@ def main() -> int:
         print(f"  status: {status}, BOOT banners in window: {boots}")
         if ready and args.check_hid:
             width, height = resolution or (720, 1480)
-            handle = pyserial.Serial(board.port, 115200, timeout=0.2, dsrdtr=False)
+            handle = open_board(board.port)
             try:
-                attached = check_hid_attach(handle, width, height)
+                if not handshake_and_res(handle, width, height):
+                    print("  HID attach: FAILED (no READY+RES handshake)")
+                    attached = False
+                else:
+                    attached = check_hid_attach(handle, width, height)
             finally:
                 handle.close()
             print(f"  HID attach: {'DONE' if attached else 'FAILED (usb send failed?)'}")

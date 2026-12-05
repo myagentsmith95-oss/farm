@@ -39,3 +39,6 @@ class FakeEventLog:
         # A consumer must not be able to edit the log by editing its result.
         # Event is frozen only at the attribute level; data is a mutable dict.
         return copy.deepcopy(self._events[seq:])
+
+    def latest_seq(self) -> int:
+        return len(self._events)

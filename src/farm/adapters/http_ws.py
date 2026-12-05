@@ -106,7 +106,10 @@ def create_app(
             return
         await websocket.accept()
         subscriber = stream.subscribe()
-        last_seq = 0
+        # New viewers start at the tail: the overlay only shows a fresh
+        # window, so replaying history would deep-copy the whole log for
+        # nothing on every (re)connect.
+        last_seq = event_log.latest_seq() if event_log is not None else 0
         try:
             while True:
                 latest = _drain(subscriber)

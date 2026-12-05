@@ -166,3 +166,25 @@ def test_probe_card_via_console_swallows_mid_sample_gaps():
     state, area, detail = probe_card_via_console("http://x", "s1", 3, 0.0, fetch=fetch)
     assert state == "ACTIVE"
     assert area == (713, 0, 1206, 1079)
+
+
+def test_handshake_and_res_syncs_coordinate_space():
+    from tools.diagnose_topology import handshake_and_res
+
+    serial = FakeSerial([b"READY\n", b"OK\n"])
+    assert handshake_and_res(serial, 494, 1019) is True
+    assert serial.written == [b"PING\n", b"RES 494 1019\n"]
+
+
+def test_handshake_and_res_refuses_on_boot():
+    from tools.diagnose_topology import handshake_and_res
+
+    serial = FakeSerial([b"BOOT touch-fw-3.2\n", b"READY\n", b"OK\n"])
+    assert handshake_and_res(serial, 494, 1019) is False
+
+
+def test_handshake_and_res_times_out_without_ready():
+    from tools.diagnose_topology import handshake_and_res
+
+    serial = FakeSerial([])
+    assert handshake_and_res(serial, 494, 1019, wait_s=0.05) is False

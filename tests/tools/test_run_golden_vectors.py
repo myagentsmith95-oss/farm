@@ -70,12 +70,12 @@ def _run(fw: SimulatedFirmware, **kwargs) -> list[CaseResult]:
 def test_load_vectors_has_40_cases():
     vectors = load_vectors(VECTORS_PATH)
     assert vectors["protocol"] == "serial_v1"
-    assert len(vectors["cases"]) == 45
+    assert len(vectors["cases"]) == 46
 
 
 def test_all_cases_pass_against_simulated_firmware():
     results = _run(SimulatedFirmware(CASES, cold_boot=True))
-    assert len(results) == 45
+    assert len(results) == 46
     assert all(r.ok for r in results), [r for r in results if not r.ok]
     assert results[-1].id == "boot_banner"
     assert results[-1].actual == "no unexpected BOOT"

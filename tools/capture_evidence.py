@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 from farm.adapters.console_frames import fetch_frame
+from farm.contracts.errors import CaptureError
 from farm.contracts.frame import Frame
 
 # From the experiments repo hil-rig/devices/rig-*.yaml (the proven wiring).
@@ -174,6 +175,29 @@ def capture_frame(grab: Callable[[], Frame], target: Path) -> None:
     target.write_bytes(frame.data)
 
 
+def capture_fresh(
+    grab: Callable[[], Frame],
+    after_ns: int,
+    timeout_s: float = 5.0,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> Frame:
+    """Newest frame captured after a moment (e.g. a swipe landing).
+
+    The console pump serves its latest frame, which can predate the action
+    when nobody watches (idle rate). Poll until a frame newer than the action
+    arrives; raise instead of silently storing a stale one.
+    """
+    deadline = clock() + timeout_s
+    while True:
+        frame = grab()
+        if frame.captured_ns > after_ns:
+            return frame
+        if clock() >= deadline:
+            raise CaptureError(f"no frame newer than {after_ns} within {timeout_s}s")
+        sleep(0.05)
+
+
 def capture_sequence(
     handle,
     swipe: Callable[[object, int, int, int, int], bool],
@@ -183,6 +207,8 @@ def capture_sequence(
     settle: float = 0.5,
     between: float = 0.5,
     sleep: Callable[[float], None] = time.sleep,
+    require_fresh: bool = False,
+    fresh_timeout_s: float = 5.0,
 ) -> None:
     """Swipe up → down → up on one device, with a screenshot after each.
 
@@ -191,24 +217,37 @@ def capture_sequence(
     (that needs a swipe from the top edge, y≈30→900). The first swipe puts the
     sequence in a known state; waits are explicit and do not depend on camera
     re-initialisation.
+
+    With require_fresh (console snapshots), each shot waits for a frame
+    captured after its swipe instead of trusting the pump's latest frame,
+    which may predate the action at the idle rate.
     """
+    def shoot(stage: str) -> None:
+        target = folder / frame_filename(stage)
+        if require_fresh:
+            frame = capture_fresh(grab, time.monotonic_ns(), fresh_timeout_s)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(frame.data)
+        else:
+            capture_frame(grab, target)
+
     x = int(0.5 * resolution[0] + 0.5)
     low = int(0.75 * resolution[1] + 0.5)
     high = int(0.25 * resolution[1] + 0.5)
     # First mid-screen swipe: establish a known starting screen.
     swipe(handle, x, low, high, 500)
     sleep(settle)
-    capture_frame(grab, folder / frame_filename("current"))
+    shoot("current")
     sleep(between)
     # Opposite swipe: toggles the app drawer on this launcher.
     swipe(handle, x, high, low, 500)
     sleep(settle)
-    capture_frame(grab, folder / frame_filename("swipe1"))
+    shoot("swipe1")
     sleep(between)
     # Third swipe: return to the starting screen.
     swipe(handle, x, low, high, 500)
     sleep(settle)
-    capture_frame(grab, folder / frame_filename("swipe2"))
+    shoot("swipe2")
 
 
 def prune_runs(base: Path, keep: int) -> None:
@@ -235,7 +274,7 @@ def run(
 ) -> Path:
     from farm.adapters.udev import enumerate_capture_cards, enumerate_esp32
     from farm.adapters.uvc_cv2 import UvcCaptureSource
-    from tools.diagnose_topology import open_board, swipe_step
+    from tools.diagnose_topology import handshake_and_res, open_board, swipe_step
 
     mapping = dict(mapping or DEFAULT_MAP)
     boards = [
@@ -268,6 +307,12 @@ def run(
             grab_fn = make_console_grab(console_url, seat)
             handle = open_board(board["port"])
             try:
+                width, height = resolution
+                if not handshake_and_res(handle, width, height):
+                    raise RuntimeError(
+                        f"no READY+RES handshake on {board['serial']}; "
+                        "refusing to inject with an unknown coordinate space"
+                    )
                 capture_sequence(
                     handle,
                     swipe_step,
@@ -276,6 +321,7 @@ def run(
                     resolution=resolution,
                     settle=settle,
                     between=between,
+                    require_fresh=True,
                 )
             finally:
                 handle.close()
@@ -297,6 +343,12 @@ def run(
             source.start()
             handle = open_board(board["port"])
             try:
+                width, height = resolution
+                if not handshake_and_res(handle, width, height):
+                    raise RuntimeError(
+                        f"no READY+RES handshake on {board['serial']}; "
+                        "refusing to inject with an unknown coordinate space"
+                    )
                 capture_sequence(
                     handle,
                     swipe_step,
