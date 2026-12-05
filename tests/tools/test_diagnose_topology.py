@@ -91,3 +91,78 @@ def test_hid_attach_check_reports_missing_gadget_on_second_swipe():
     serial = FakeSerial([b"DONE\n", b"ERR usb send failed\n"])
     assert check_hid_attach(serial, 494, 1019, wait_s=0.2) is False
     assert len(serial.written) == 2
+
+
+def _frame_with_area(area):
+    import cv2
+    import numpy as np
+
+    from farm.contracts.frame import Frame, FrameSource
+
+    img = np.full((8, 8, 3), 9, dtype=np.uint8)
+    return Frame(width=64, height=64, captured_ns=1, source=FrameSource.UVC,
+                 data=cv2.imencode(".jpg", img)[1].tobytes(), area=area)
+
+
+def test_probe_card_via_console_reports_active_on_stable_crop():
+    from tools.diagnose_topology import probe_card_via_console
+
+    calls = []
+
+    def fetch(base_url, seat):
+        calls.append(seat)
+        return _frame_with_area((713, 0, 1206, 1079))
+
+    state, area, detail = probe_card_via_console("http://x", "s1", 3, 0.0, fetch=fetch)
+    assert state == "ACTIVE"
+    assert area == (713, 0, 1206, 1079)
+    assert detail == ""
+    assert calls == ["s1", "s1", "s1"]
+
+
+def test_probe_card_via_console_reports_unstable_on_jitter():
+    from tools.diagnose_topology import probe_card_via_console
+
+    areas = [(713, 0, 1206, 1079), (800, 100, 1100, 900), (0, 0, 100, 100)]
+
+    def fetch(base_url, seat):
+        return _frame_with_area(areas.pop(0))
+
+    state, area, detail = probe_card_via_console("http://x", "s1", 3, 0.0, fetch=fetch)
+    assert state == "UNSTABLE"
+    assert detail == "crop did not stabilise"
+
+
+def test_probe_card_via_console_maps_server_reason_to_state():
+    from farm.contracts.errors import StaleFrame
+    from tools.diagnose_topology import probe_card_via_console
+
+    def dark(reason):
+        def fetch(base_url, seat):
+            raise StaleFrame(reason)
+        return fetch
+
+    state, area, detail = probe_card_via_console(
+        "http://x", "s1", 3, 0.0, fetch=dark("no HDMI signal"))
+    assert (state, area) == ("NO_SIGNAL", None)
+    assert "HDMI" in detail
+    state, area, detail = probe_card_via_console(
+        "http://x", "s1", 3, 0.0, fetch=dark("no active area"))
+    assert state == "BLACK"
+
+
+def test_probe_card_via_console_swallows_mid_sample_gaps():
+    from farm.contracts.errors import StaleFrame
+    from tools.diagnose_topology import probe_card_via_console
+
+    calls = []
+
+    def fetch(base_url, seat):
+        calls.append(1)
+        if len(calls) == 2:
+            raise StaleFrame("no HDMI signal")
+        return _frame_with_area((713, 0, 1206, 1079))
+
+    state, area, detail = probe_card_via_console("http://x", "s1", 3, 0.0, fetch=fetch)
+    assert state == "ACTIVE"
+    assert area == (713, 0, 1206, 1079)

@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.75
-**Supersedes:** ADF-DEC-V1.74 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.76
+**Supersedes:** ADF-DEC-V1.75 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -115,6 +115,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C100 | Firmware touch-fw-3.2: `HB` (answers OK, resets 1500 ms watchdog), `STOP` (release all, answers DONE; idle-safe; no mid-gesture preemption — counted repeats stay atomic per C74), `PATH x1 y1 x2 y2 ms hold` (swipe + end-hold + lift, the recents shape), boot-time release + silence-with-contacts-down auto-release. Dedup stays host-side at-most-once (lockstep, no auto-retry, drain + re-RES); action IDs deferred to the runner era. Flashed both boards (upload OK, VERSION 3.2 verified); 45/45 golden vectors on both; HB/STOP/PATH physically verified live (drawer opens on PATH). Host gains `heartbeat()`, `stop()`, `run_path()` with range validation. | ch. 4A, O8 | settled |
 | C101 | Recents macro settled on camera: `PATH` swipe-up-hold opens the app drawer on these 3-button-nav phones (system consumes the gesture), so the enrolled recents macro is the nav-bar `|||` tap at (111, 990) — tapped live, Recents overview with `Close all` confirmed on screenshot, both phones parked at Home after. `PATH` stays as the generic swipe-hold primitive for gesture-nav devices. | §15, O8 | settled |
 | C102 | ENTER key physically proven on both seats: drawer search + `TEXT maps` + first `KEY ENTER` moves focus to the Maps result, second `KEY ENTER` launches Maps (onboarding screen on camera). Standard hardware-keyboard focus-then-activate, not a defect. Both phones parked at Home after. | ch. 4A, S15 | settled |
+| C103 | Tools read frames over HTTP: `adapters/console_frames.fetch_frame` + `GET /frame/{seat}` snapshot endpoint (verified live: 200 + geometry headers, decodes to the served crop). `diagnose_topology --console/--seat-map` probes cards via snapshots with the same ACTIVE/UNSTABLE/NO_SIGNAL/BLACK verdicts; `capture_evidence --console/--seat-map` grabs evidence the same way (verified: 6 evidence JPEGs both seats, server streaming throughout, zero browser freeze). Unmapped cards fall back to direct open with an explicit note. 503s now carry the pump's reason so tools classify without touching devices. | ch. 5, C97 | settled |
 
 **Open items carried forward**
 

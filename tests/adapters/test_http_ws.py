@@ -131,7 +131,37 @@ def test_snapshot_without_frame_is_503():
 
     streams = {"s1": SeatStream("s1", cycling(9), fps=50.0)}
     with TestClient(create_app(streams)) as client:
-        assert client.get("/frame/s1").status_code == 503
+        response = client.get("/frame/s1")
+        assert response.status_code == 503
+        assert "detail" in response.json()
+
+
+def test_snapshot_reports_why_there_is_no_frame():
+    import time
+
+    from farm.adapters.http_ws import create_app
+    from farm.console.stream import SeatStream
+    from farm.contracts.errors import StaleFrame
+
+    def _dark():
+        raise StaleFrame("no HDMI signal")
+
+    stream = SeatStream("s1", _dark, fps=50.0)
+    stream.start()
+    try:
+        with TestClient(create_app({"s1": stream})) as client:
+            deadline = time.monotonic() + 2.0
+            body = {}
+            while time.monotonic() < deadline:
+                response = client.get("/frame/s1")
+                assert response.status_code == 503
+                body = response.json()
+                if "HDMI" in body.get("detail", ""):
+                    break
+                time.sleep(0.02)
+            assert "HDMI" in body.get("detail", "")
+    finally:
+        stream.close()
 
 
 def test_websocket_raw_mode_maps_markers_to_full_frame():

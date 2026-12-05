@@ -133,3 +133,21 @@ def test_prune_runs_keeps_only_newest(tmp_path):
         "2026-11-22T11-00-00",
         "2026-11-22T12-00-00",
     ]
+
+
+def test_seat_for_card_prefers_by_path_then_by_id():
+    from tools.capture_evidence import seat_for_card
+
+    assert seat_for_card("path-A", "id-A", {"path-A": "seat1", "id-A": "seat9"}) == "seat1"
+    assert seat_for_card("path-X", "id-A", {"id-A": "seat9"}) == "seat9"
+    assert seat_for_card("path-X", "id-X", {"path-A": "seat1"}) is None
+    assert seat_for_card("path-A", "id-A", None) is None
+    assert seat_for_card("path-A", "id-A", {}) is None
+
+
+def test_parse_map_accepts_custom_label():
+    from tools.capture_evidence import parse_map
+
+    assert parse_map(["k=v"], "CARD_KEY=SEAT") == {"k": "v"}
+    with pytest.raises(ValueError):
+        parse_map(["k"], "CARD_KEY=SEAT")

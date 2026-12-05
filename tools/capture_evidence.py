@@ -18,6 +18,7 @@ from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 
+from farm.adapters.console_frames import fetch_frame
 from farm.contracts.frame import Frame
 
 # From the experiments repo hil-rig/devices/rig-*.yaml (the proven wiring).
@@ -37,17 +38,28 @@ STAGES = {
 }
 
 
-def parse_map(entries: list[str] | None) -> dict[str, str]:
-    """Parse repeated SERIAL=CARD_KEY arguments."""
+def parse_map(entries: list[str] | None, what: str = "SERIAL=CARD_KEY") -> dict[str, str]:
+    """Parse repeated KEY=VALUE arguments."""
     result: dict[str, str] = {}
     for entry in entries or []:
         if "=" not in entry:
-            raise ValueError(f"expected SERIAL=CARD_KEY, got {entry!r}")
-        serial, card_key = entry.split("=", 1)
-        if not serial.strip() or not card_key.strip():
+            raise ValueError(f"expected {what}, got {entry!r}")
+        key, value = entry.split("=", 1)
+        if not key.strip() or not value.strip():
             raise ValueError(f"empty side in mapping {entry!r}")
-        result[serial.strip()] = card_key.strip()
+        result[key.strip()] = value.strip()
     return result
+
+
+def seat_for_card(by_path: str, by_id: str, seat_map: Mapping[str, str] | None) -> str | None:
+    """Console seat id for a card, or None when the card has no mapping.
+
+    Keys match the card's stable by-path first, then its by-id serial.
+    Unmapped cards fall back to opening the device directly.
+    """
+    if not seat_map:
+        return None
+    return seat_map.get(by_path) or seat_map.get(by_id)
 
 
 def safe_part(value: str) -> str:
@@ -146,6 +158,15 @@ def write_manifest(
     (root / "README.txt").write_text("\n".join(lines) + "\n")
 
 
+def make_console_grab(base_url: str, seat: str) -> Callable[[], Frame]:
+    """Frame source that pulls console snapshots instead of opening a card."""
+
+    def grab() -> Frame:
+        return fetch_frame(base_url, seat)
+
+    return grab
+
+
 def capture_frame(grab: Callable[[], Frame], target: Path) -> None:
     """Store encoded frame bytes. Contract-only: works for UVC and future ADB."""
     frame = grab()
@@ -209,6 +230,8 @@ def run(
     settle: float = 0.5,
     between: float = 0.5,
     drain: int = 3,
+    console_url: str | None = None,
+    seat_map: Mapping[str, str] | None = None,
 ) -> Path:
     from farm.adapters.udev import enumerate_capture_cards, enumerate_esp32
     from farm.adapters.uvc_cv2 import UvcCaptureSource
@@ -235,6 +258,33 @@ def run(
     write_manifest(root, boards, cards, mapping)
 
     for board, card in pairs:
+        seat = (
+            seat_for_card(card["by_path"], card["by_id"], seat_map)
+            if console_url
+            else None
+        )
+        if seat is not None:
+            # Console snapshot: no device opened, no browser freeze.
+            grab_fn = make_console_grab(console_url, seat)
+            handle = open_board(board["port"])
+            try:
+                capture_sequence(
+                    handle,
+                    swipe_step,
+                    grab_fn,
+                    root / device_folder(board, card),
+                    resolution=resolution,
+                    settle=settle,
+                    between=between,
+                )
+            finally:
+                handle.close()
+            continue
+        if console_url is not None:
+            print(
+                f"  card {card['by_path']}: no --seat-map entry, "
+                "opening the device directly (close viewers if BUSY)"
+            )
         # One source stays open for the whole three-state sequence: the waits,
         # not camera re-initialisation, control when each frame is taken.
         source = UvcCaptureSource(card["video_dev"], drain=drain)
@@ -272,7 +322,18 @@ def main() -> int:
     parser.add_argument("--resolution", nargs=2, type=int, default=(494, 1019))
     parser.add_argument("--settle", type=float, default=0.5, help="wait after each swipe")
     parser.add_argument("--between", type=float, default=0.5, help="wait between states")
-    parser.add_argument("--drain", type=int, default=3, help="stale frames to discard per shot")
+    parser.add_argument("--drain", type=int, default=3, help="stale frames to discard per shot (direct mode only)")
+    parser.add_argument(
+        "--console",
+        metavar="URL",
+        help="console base URL: pull frames via /frame/{seat} instead of opening cards",
+    )
+    parser.add_argument(
+        "--seat-map",
+        action="append",
+        metavar="CARD_KEY=SEAT",
+        help="capture-card by-path (or by-id) to console seat id (repeatable)",
+    )
     parser.add_argument(
         "--map",
         action="append",
@@ -288,6 +349,8 @@ def main() -> int:
         settle=args.settle,
         between=args.between,
         drain=args.drain,
+        console_url=args.console,
+        seat_map=parse_map(args.seat_map, "CARD_KEY=SEAT") or None,
     )
     print(f"evidence written to {root}")
     return 0

@@ -80,7 +80,10 @@ def create_app(
             return JSONResponse({"detail": "unknown seat"}, status_code=404)
         frame = stream.latest
         if frame is None:
-            return JSONResponse({"detail": "no frame yet"}, status_code=503)
+            # The pump records why (no HDMI vs. black screen); surface it so
+            # tools can classify without opening the card themselves.
+            reason = stream.last_error or "no frame yet"
+            return JSONResponse({"detail": reason}, status_code=503)
         headers = {
             "X-Frame-Width": str(frame.width),
             "X-Frame-Height": str(frame.height),
