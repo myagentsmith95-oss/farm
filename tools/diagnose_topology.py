@@ -6,11 +6,13 @@ stable active-area crop. 1 means at least one device is not usable.
 """
 import argparse
 import json
+import sys
 import time
 from pathlib import Path
 
 import serial as pyserial
 
+from farm.adapters.console_frames import fetch_frame
 from farm.adapters.esp32_serial import open_esp32_no_reset
 from farm.adapters.udev import (
     diff_snapshots,
@@ -191,6 +193,40 @@ def probe_card(card, samples: int, interval: float, timeout: float) -> tuple[str
         source.close()
 
 
+def probe_card_via_console(
+    base_url: str,
+    seat: str,
+    samples: int,
+    interval: float,
+    fetch=fetch_frame,
+) -> tuple[str, tuple | None, str]:
+    """Probe a card through the console snapshot endpoint — no device opened.
+
+    Same verdicts as the direct probe: stable areas over the samples mean
+    ACTIVE, jitter means UNSTABLE, and the server's own reason (no HDMI vs.
+    black screen) maps to NO_SIGNAL vs. BLACK.
+    """
+    areas: list = []
+    try:
+        areas.append(fetch(base_url, seat).area)
+        for _ in range(samples - 1):
+            time.sleep(interval)
+            try:
+                areas.append(fetch(base_url, seat).area)
+            except StaleFrame:
+                pass
+        stable = stable_area([a for a in areas if a is not None] or areas, min_samples=2)
+        if stable is not None:
+            return "ACTIVE", stable, ""
+        return "UNSTABLE", areas[-1], "crop did not stabilise"
+    except StaleFrame as exc:
+        reason = str(exc)
+        return ("NO_SIGNAL" if "HDMI" in reason else "BLACK"), None, reason
+    except Exception as exc:  # diagnostic tool: report, do not crash
+        detail = f"{type(exc).__name__}: {exc}"
+        return classify_capture_problem(detail), None, detail
+
+
 def print_snapshot_change(path: str | None, current: dict) -> bool:
     """Report changes; False when a previously known device disappeared.
 
@@ -249,7 +285,18 @@ def main() -> int:
     )
     parser.add_argument("--settle", type=float, default=0.5, help="wait after each swipe")
     parser.add_argument("--between", type=float, default=0.5, help="wait between states")
-    parser.add_argument("--drain", type=int, default=3, help="stale frames to discard per shot")
+    parser.add_argument("--drain", type=int, default=3, help="stale frames to discard per shot (direct mode only)")
+    parser.add_argument(
+        "--console",
+        metavar="URL",
+        help="console base URL: probe cards via /frame/{seat} instead of opening them",
+    )
+    parser.add_argument(
+        "--seat-map",
+        action="append",
+        metavar="CARD_KEY=SEAT",
+        help="capture-card by-path (or by-id) to console seat id (repeatable)",
+    )
     parser.add_argument(
         "--map",
         action="append",
@@ -257,7 +304,11 @@ def main() -> int:
         help="board↔card pairing for evidence (repeatable)",
     )
     args = parser.parse_args()
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from tools.capture_evidence import parse_map, seat_for_card
+
     resolution = tuple(args.resolution) if args.resolution else None
+    seat_map = parse_map(args.seat_map, "CARD_KEY=SEAT") if args.console else {}
 
     boards = enumerate_esp32()
     cards = enumerate_capture_cards()
@@ -297,7 +348,18 @@ def main() -> int:
             healthy = healthy and attached
 
     for card in cards:
-        state, area, detail = probe_card(card, args.samples, args.interval, args.signal_timeout)
+        seat = seat_for_card(card.by_path, card.by_id, seat_map) if args.console else None
+        if seat is not None:
+            state, area, detail = probe_card_via_console(
+                args.console, seat, args.samples, args.interval
+            )
+        else:
+            if args.console:
+                print(
+                    f"\nCARD {card.video_dev} has no --seat-map entry, "
+                    "opening the device directly"
+                )
+            state, area, detail = probe_card(card, args.samples, args.interval, args.signal_timeout)
         healthy = healthy and state == "ACTIVE"
         print(f"\nCARD {card.video_dev}  by_id={card.by_id}")
         print(f"  state: {state}, crop: {area}, detail: {detail or 'ok'}")
@@ -305,7 +367,6 @@ def main() -> int:
     topology_ok = print_snapshot_change(args.snapshot, topology_snapshot())
     healthy = healthy and topology_ok
     if args.evidence:
-        from tools.capture_evidence import parse_map
         from tools.capture_evidence import run as evidence_run
 
         root = evidence_run(
@@ -315,6 +376,8 @@ def main() -> int:
             settle=args.settle,
             between=args.between,
             drain=args.drain,
+            console_url=args.console,
+            seat_map=seat_map or None,
         )
         print(f"\nevidence: {root}")
     print(f"\nRESULT: {'OK' if healthy else 'NOT READY'}")
