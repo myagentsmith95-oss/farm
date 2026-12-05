@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.69
-**Supersedes:** ADF-DEC-V1.68 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.70
+**Supersedes:** ADF-DEC-V1.69 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -106,6 +106,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C91 | Always-on pump: `SeatStream.start()` runs the loop continuously (full fps watched, `--idle-fps` 1.0 unwatched) so the HDMI link stays hot and LIVE/DARK is always fresh; subscribe/unsubscribe only tap the fan-out. Caught in test: sim rig leaked its pump thread (teardown abort) — now closed. | ch. 5 | settled |
 | C92 | Wake-on-DARK: `console/wake.py` `WakeOnDark` polls seat status and sends one `Key HOME` through the seat's own observer after 30 s of sustained `NO_SIGNAL` (tunable `--wake-grace`/`--wake-cooldown`, default 300 s cooldown); recovery clears state, failures retry after cooldown. Wired in `build_rig` for serial seats only; the wake lands in the event log like any injection. | ch. 5 | settled |
 | C93 | Latch: `UvcCaptureSource` vote-then-freezes the crop (`stable_area` over recent detections, 10-vote sustained shift relatches). A `None` detection with panel floor visible serves the latch (kills the OLED-black false DARK that would misfire wake-on-DARK); true dark still reports DARK. Verified live: both seats steady 510x1080. | ch. 5 | settled |
+| C94 | BACK key physically settled on both seats: `KEY BACK` (consumer 0x224) reports DONE but changes nothing (Play splash and drilled-in Connections submenu both unchanged); the on-screen `<-` tap returns correctly, so touch back works and only the HID mapping is ignored by this ROM. Nav-bar Back tap stays the proven actuator. ENTER still open. | ch. 4A, S15 | settled |
 
 **Open items carried forward**
 
