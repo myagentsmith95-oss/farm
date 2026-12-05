@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.73
-**Supersedes:** ADF-DEC-V1.72 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.74
+**Supersedes:** ADF-DEC-V1.73 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -113,6 +113,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C98 | Third-phone (ADB) fit, analyzed Dec 2026, no code yet: seams already fit — `InputMode.ADB`, `MODE_ROLES[ADB]={PHONE}`, ADB-only `SeatSpec` validity (C31), `FrameSource.ADB_SCREENCAP`, per-backend normalized conversion, per-seat geometry (C96). Missing when W3 opens: `adapters/adb.py` (adbutils), phone discovery (udev has no PHONE role), app wiring (`--adb`, `wm size`, no firmware handshake), host `adb` binary, Wi-Fi ADB pairing story. First step is the O4 latency measurement, not the adapter. Blocked until W2 exit by standing decision. | ch. 2, W3 | settled |
 | C99 | Snapshot endpoint: `GET /frame/{seat}` serves the newest JPEG with geometry headers (`X-Frame-Width/Height/Area/Captured-Ns/Source`); 404 unknown seat, 503 no frame yet. Tools and vision pull pixels over HTTP instead of opening cards, so the pump stays the sole opener. Verified live: 200 + 64KB JPEG + correct headers, decodes to the served crop. | ch. 5 | settled |
 | C100 | Firmware touch-fw-3.2: `HB` (answers OK, resets 1500 ms watchdog), `STOP` (release all, answers DONE; idle-safe; no mid-gesture preemption — counted repeats stay atomic per C74), `PATH x1 y1 x2 y2 ms hold` (swipe + end-hold + lift, the recents shape), boot-time release + silence-with-contacts-down auto-release. Dedup stays host-side at-most-once (lockstep, no auto-retry, drain + re-RES); action IDs deferred to the runner era. Flashed both boards (upload OK, VERSION 3.2 verified); 45/45 golden vectors on both; HB/STOP/PATH physically verified live (drawer opens on PATH). Host gains `heartbeat()`, `stop()`, `run_path()` with range validation. | ch. 4A, O8 | settled |
+| C101 | Recents macro settled on camera: `PATH` swipe-up-hold opens the app drawer on these 3-button-nav phones (system consumes the gesture), so the enrolled recents macro is the nav-bar `|||` tap at (111, 990) — tapped live, Recents overview with `Close all` confirmed on screenshot, both phones parked at Home after. `PATH` stays as the generic swipe-hold primitive for gesture-nav devices. | §15, O8 | settled |
 
 **Open items carried forward**
 
@@ -125,7 +126,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | O5 | Share of ADB-only seats among the fifty, and whether they ever also get an ESP32 and capture card as a fallback. | open |
 | O6 | Firmware/protocol versions at handshake are now reported by `VERSION` (C64); ADB screencap (C9) stays proposed until W3. Seat resolution and the profile store landed with C20. | open (ADB part only, W3) |
 | O7 | The dual-client test uses synthetic labelled frames; replace with recorded footage from target phones before the W5 probe (R9). | open, before W5 |
-| O8 | Task 13: heartbeat/STOP/dedup, PATH and the architecture §15 no-ADB acceptance checklist. Done: golden vectors (40/40 on both boards), flashing toolchain + N-board flash tool, version/reset-reason banner, composite KEY/TEXT + counted DEL firmware (C62–C65, C68, C71–C72). Physically verified on both phones: taps land, `KEY HOME` returns home, `TEXT hello world` types visibly, `KEY DEL 6` deletes visibly. Remaining: recents macro via PATH (physical test), zero-reset soak (BACK settled: 0x224 ignored, nav tap proven C94; ENTER still open). Owner TBD, W2. | open, W2 |
+| O8 | Task 13: heartbeat/STOP/dedup, PATH and the architecture §15 no-ADB acceptance checklist. Done: golden vectors (40/40 on both boards), flashing toolchain + N-board flash tool, version/reset-reason banner, composite KEY/TEXT + counted DEL firmware (C62–C65, C68, C71–C72). Physically verified on both phones: taps land, `KEY HOME` returns home, `TEXT hello world` types visibly, `KEY DEL 6` deletes visibly. Remaining: zero-reset soak (recents via nav-bar tap proven C101; BACK settled C94; ENTER still open). Owner TBD, W2. | open, W2 |
 | O9 | No LICENSE file is committed by owner decision (22 November 2026). The farm and experiments repositories remain unlicensed until a choice is made; this is a known gap, not an oversight. | open, owner: user |
 | O10 | N5: document that `Frame.captured_ns` is host arrival time; measure content-to-input latency for ADB screencap (ties O4/R10). | open, W3 |
 | O11 | N6: lease-proxy locality note on the `LeaseManager` seam and a `worker_ipc.md` spec under C7 before the runner. | open, W4 |
