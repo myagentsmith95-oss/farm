@@ -40,6 +40,8 @@ docs/decision-memo.md docs/ARCHITECTURE.md docs/HARDWARE_DIAGNOSTICS.md
 protocol/serial_v1.md protocol/serial_vectors.json
 corpus/seed-v1/manifest.json corpus/seed-v1/labels.json
 corpus/seed-v1/images/5C63001367_01-current.jpg corpus/seed-v1/images/5C63001367_02-after-swipe-1.jpg corpus/seed-v1/images/5C63001367_03-after-swipe-2.jpg corpus/seed-v1/images/5C63002523_01-current.jpg corpus/seed-v1/images/5C63002523_02-after-swipe-1.jpg corpus/seed-v1/images/5C63002523_03-after-swipe-2.jpg
+corpus/seed-v2/manifest.json corpus/seed-v2/labels.json
+corpus/seed-v2/images/5C63002523_home-full.jpg corpus/seed-v2/images/5C63002523_drawer-full.jpg corpus/seed-v2/images/5C63002523_chrome-onboarding.jpg
 src/farm/__init__.py src/farm/app.py
 src/farm/contracts/__init__.py src/farm/contracts/models.py src/farm/contracts/actions.py
 src/farm/contracts/frame.py src/farm/contracts/errors.py src/farm/contracts/input.py
@@ -59,11 +61,11 @@ tests/console/__init__.py tests/console/test_stream.py tests/adapters/test_http_
 tests/__init__.py tests/contracts/__init__.py tests/adapters/__init__.py
 tests/adapters/test_esp32_serial.py
 tests/adapters/test_udev_discovery.py tests/adapters/test_uvc_cv2.py
-tests/tools/__init__.py tests/tools/test_diagnose_topology.py tests/tools/test_capture_evidence.py tests/tools/test_run_golden_vectors.py tests/tools/test_flash_firmware.py tests/tools/test_hid_desc_gate.py tests/tools/test_soak_watcher.py tests/tools/test_seed_corpus.py
+tests/tools/__init__.py tests/tools/test_diagnose_topology.py tests/tools/test_capture_evidence.py tests/tools/test_run_golden_vectors.py tests/tools/test_flash_firmware.py tests/tools/test_hid_desc_gate.py tests/tools/test_soak_watcher.py tests/tools/test_seed_corpus.py tests/tools/test_record_corpus.py
 tests/runner/__init__.py tests/runner/test_event_log.py tests/control/__init__.py tests/control/test_input_router.py
 tests/capture/__init__.py tests/capture/test_settle.py
 tests/calibration/__init__.py tests/calibration/test_geometry.py
-tests/vision/__init__.py tests/vision/test_corpus.py
+tests/vision/__init__.py tests/vision/test_corpus.py tests/vision/test_seed_v2.py
 tests/test_contracts_purity.py tests/d6_day5_dual_client_test.py tests/test_no_empty_placeholders.py
 tests/test_contract_suite_imports.py
 tests/properties/test_device_profile.py tests/properties/test_actions.py tests/properties/test_frame.py
@@ -81,7 +83,7 @@ docs/farm-code-review-v1.md docs/farm-code-review-v2.md docs/farm-code-review-v3
 adoption/.gitkeep firmware/esp32_seat/.gitkeep firmware/esp32_seat/hil_touch_updated.ino ops/systemd/.gitkeep probe/.gitkeep protocol/.gitkeep
 scenarios/.gitkeep services/maa_service/.gitkeep tests/hardware/.gitkeep tests/input/.gitkeep
 tests/integration/.gitkeep tests/properties/.gitkeep tests/soak/.gitkeep tests/unit/.gitkeep tools/__init__.py tools/.gitkeep tools/probe_esp32.py tools/probe_capture.py
-tools/diagnose_topology.py tools/capture_evidence.py tools/run_golden_vectors.py tools/flash_firmware.py tools/soak_watcher.py tools/seed_corpus.py
+tools/diagnose_topology.py tools/capture_evidence.py tools/run_golden_vectors.py tools/flash_firmware.py tools/soak_watcher.py tools/seed_corpus.py tools/record_corpus.py
 "
 MISSING=0
 for f in $EXPECTED; do

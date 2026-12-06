@@ -13,7 +13,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-STATES = ("drawer", "home")
+STATES = ("drawer", "home", "onboarding")
+COORDS = ("crop", "full")
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,7 @@ class Region:
     x1: float
     y1: float
     source: str
+    coords: str = "crop"
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,7 @@ class FrameLabel:
     frame_id: str
     state: str
     regions: tuple[Region, ...]
+    coords: str = "crop"
 
 
 def _read_json(root: Path, name: str) -> dict[str, object]:
@@ -117,6 +120,9 @@ def load_labels(root: str | Path) -> list[FrameLabel]:
             raise ValueError("label needs a frame_id")
         if state not in STATES:
             raise ValueError(f"unknown state {state!r} (expected one of {STATES})")
+        coords = raw.get("coords", "crop")
+        if coords not in COORDS:
+            raise ValueError(f"unknown coords {coords!r} (expected one of {COORDS})")
         raw_regions = raw.get("regions")
         if not isinstance(raw_regions, list):
             raise ValueError(f"label for {frame_id!r} needs a regions list")
@@ -137,9 +143,13 @@ def load_labels(root: str | Path) -> list[FrameLabel]:
             source = item.get("source")
             if not isinstance(name, str) or not isinstance(source, str):
                 raise ValueError(f"region in {frame_id!r} needs name and source")
-            regions.append(Region(name=name, x0=x0, y0=y0, x1=x1, y1=y1, source=source))
+            region_coords = item.get("coords", coords)
+            if region_coords not in COORDS:
+                raise ValueError(f"region in {frame_id!r} has unknown coords")
+            regions.append(Region(name=name, x0=x0, y0=y0, x1=x1, y1=y1,
+                                  source=source, coords=str(region_coords)))
         labels.append(FrameLabel(frame_id=frame_id, state=str(state),
-                                 regions=tuple(regions)))
+                                 regions=tuple(regions), coords=str(coords)))
     return labels
 
 
