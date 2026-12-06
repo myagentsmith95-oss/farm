@@ -14,7 +14,7 @@ def make_args(**overrides):
     base = dict(host="127.0.0.1", port=8123, fps=10.0, idle_fps=20.0, seat=[], sim=False,
                 serial=[], resolution=[494, 1019], demo=None, raw=False,
                 wake_grace=30.0, wake_cooldown=300.0, strict_version=False,
-                resync=False)
+                resync=False, touch_comp=[])
     base.update(overrides)
     return argparse.Namespace(**base)
 
@@ -37,6 +37,23 @@ def test_parse_seats_rejects_empty_side(entry):
 def test_parse_mapping_labels_the_value_kind():
     with pytest.raises(ValueError, match="ID=PORT"):
         parse_mapping(["s1"], "PORT")
+
+
+def test_parse_touch_comp_accepts_seat_mapping():
+    from farm.app import parse_touch_comp
+
+    got = parse_touch_comp(["seat2=1080,2220,-1563,0.128448,0,0.067749"])
+    assert got["seat2"]["display_w"] == 1080.0
+    assert got["seat2"]["x_translate"] == -1563.0
+    assert parse_touch_comp([]) == {}
+
+
+@pytest.mark.parametrize("entry", ["seat2", "seat2=1,2,3", "seat2=a,b,c,d,e,f", "seat2=1080,2220,0,0,0,1"])
+def test_parse_touch_comp_rejects_bad_spec(entry):
+    from farm.app import parse_touch_comp
+
+    with pytest.raises(ValueError, match="touch-comp|ID="):
+        parse_touch_comp([entry])
 
 
 def test_sim_build_returns_working_stream():

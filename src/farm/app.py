@@ -56,6 +56,33 @@ def parse_seats(entries: Sequence[str]) -> dict[str, str]:
     return parse_mapping(entries, "VIDEO_DEV")
 
 
+def parse_touch_comp(entries: Sequence[str]) -> dict[str, dict[str, float]]:
+    """Parse repeatable ID=display_w,display_h,x_tr,x_sc,y_tr,y_sc into per-seat maps.
+
+    Six floats per seat from `dumpsys input` for that seat's digitizer
+    (C124). Empty input means no compensation (identity, current behavior).
+    """
+    result: dict[str, dict[str, float]] = {}
+    for entry in entries or []:
+        if "=" not in entry:
+            raise ValueError(f"expected ID=display_w,display_h,x_tr,x_sc,y_tr,y_sc, got {entry!r}")
+        seat_id, spec = entry.split("=", 1)
+        seat_id = seat_id.strip()
+        if not seat_id or not spec.strip():
+            raise ValueError(f"empty side in touch-comp mapping {entry!r}")
+        if seat_id in result:
+            raise ValueError(f"duplicate seat id in touch-comp mapping: {seat_id!r}")
+        try:
+            vals = [float(v) for v in spec.split(",")]
+        except ValueError:
+            raise ValueError(f"touch-comp needs six numbers, got {spec!r}")
+        if len(vals) != 6 or vals[0] <= 0 or vals[1] <= 0 or vals[3] == 0 or vals[5] == 0:
+            raise ValueError(f"touch-comp needs display_w>0,display_h>0,scales!=0, got {spec!r}")
+        keys = ("display_w", "display_h", "x_translate", "x_scale", "y_translate", "y_scale")
+        result[seat_id] = dict(zip(keys, vals))
+    return result
+
+
 def make_sim_refresh(width: int = 640, height: int = 480) -> Callable[[], Frame]:
     """Synthetic frame source: a moving bar plus a tick counter, no hardware."""
 
@@ -180,6 +207,7 @@ def build_rig(args: argparse.Namespace) -> Rig:
     rig = Rig()
     try:
         serials = parse_mapping(args.serial, "PORT")
+        touch_comps = parse_touch_comp(getattr(args, "touch_comp", []))
         width, height = (int(v) for v in args.resolution)
         if args.sim:
             observer = ActionObserver(FakeInputBackend(), rig.log, device_id="sim-0")
@@ -214,7 +242,8 @@ def build_rig(args: argparse.Namespace) -> Rig:
                 try:
                     handle = open_esp32_no_reset(board.port, baud=115200, timeout=1.0)
                     hid = Esp32SerialBackend(
-                        handle, width, height, strict_version=args.strict_version
+                        handle, width, height, strict_version=args.strict_version,
+                        touch_comp=touch_comps.get(seat_id),
                     )
                     hid.handshake()
                     hid.sync_resolution()
@@ -338,6 +367,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--resync", action="store_true",
                         help="re-sync each seat's RES to its measured crop at startup; "
                         "off by default so calibrated coordinates keep working")
+    parser.add_argument("--touch-comp", action="append", default=[],
+                        help="ID=display_w,display_h,x_tr,x_sc,y_tr,y_sc (repeatable): "
+                        "per-seat external-viewport compensation from `dumpsys input` (C124); "
+                        "omitted seats stay identity")
     parser.add_argument("--sim", action="store_true", help="one synthetic seat, no hardware")
     parser.add_argument("--raw", action="store_true",
                         help="serve whole uncropped captures; no limits from the detector")
