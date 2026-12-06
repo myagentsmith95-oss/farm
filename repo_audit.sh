@@ -42,6 +42,8 @@ corpus/seed-v1/manifest.json corpus/seed-v1/labels.json
 corpus/seed-v1/images/5C63001367_01-current.jpg corpus/seed-v1/images/5C63001367_02-after-swipe-1.jpg corpus/seed-v1/images/5C63001367_03-after-swipe-2.jpg corpus/seed-v1/images/5C63002523_01-current.jpg corpus/seed-v1/images/5C63002523_02-after-swipe-1.jpg corpus/seed-v1/images/5C63002523_03-after-swipe-2.jpg
 corpus/seed-v2/manifest.json corpus/seed-v2/labels.json
 corpus/seed-v2/images/5C63002523_home-full.jpg corpus/seed-v2/images/5C63002523_drawer-full.jpg corpus/seed-v2/images/5C63002523_chrome-onboarding.jpg
+corpus/seed-v3/manifest.json corpus/seed-v3/labels.json
+corpus/seed-v3/images/5C63002523_recents-history-full.jpg corpus/seed-v3/images/5C63002523_recents-empty-full.jpg
 src/farm/__init__.py src/farm/app.py
 src/farm/contracts/__init__.py src/farm/contracts/models.py src/farm/contracts/actions.py
 src/farm/contracts/frame.py src/farm/contracts/errors.py src/farm/contracts/input.py
@@ -65,7 +67,7 @@ tests/tools/__init__.py tests/tools/test_diagnose_topology.py tests/tools/test_c
 tests/runner/__init__.py tests/runner/test_event_log.py tests/control/__init__.py tests/control/test_input_router.py
 tests/capture/__init__.py tests/capture/test_settle.py
 tests/calibration/__init__.py tests/calibration/test_geometry.py
-tests/vision/__init__.py tests/vision/test_corpus.py tests/vision/test_seed_v2.py tests/vision/test_match.py
+tests/vision/__init__.py tests/vision/test_corpus.py tests/vision/test_seed_v2.py tests/vision/test_seed_v3.py tests/vision/test_match.py
 tests/test_contracts_purity.py tests/d6_day5_dual_client_test.py tests/test_no_empty_placeholders.py
 tests/test_contract_suite_imports.py
 tests/properties/test_device_profile.py tests/properties/test_actions.py tests/properties/test_frame.py

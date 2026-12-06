@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "name": "seed-v3",
+  "source_run": "live dev-seat session 2026-12-06 (board 5C63002523, console --raw, Phone+Chrome history built via HID)",
+  "frames": [
+    {
+      "id": "5C63002523_recents-history-full",
+      "file": "images/5C63002523_recents-history-full.jpg",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "534bc00788819c83fa0ee1fcb63e506c6ebdacabb0288c066629d1032d3562a7",
+      "board": "5C63002523",
+      "card_by_path": "pci-0000:0a:00.0-usb-0:2:1.0",
+      "shot": "recents-history-full",
+      "source": "live seat2 2026-12-06, console --raw video3/video6, RES 494x1080 + touch-comp",
+      "area": [
+        713,
+        0,
+        1206,
+        1079
+      ]
+    },
+    {
+      "id": "5C63002523_recents-empty-full",
+      "file": "images/5C63002523_recents-empty-full.jpg",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "6143ec580f239bc51c6ce34de343681b2f754c23f8d16a0d59a4cf46e65dc80e",
+      "board": "5C63002523",
+      "card_by_path": "pci-0000:0a:00.0-usb-0:2:1.0",
+      "shot": "recents-empty-full",
+      "source": "live seat2 2026-12-06, console --raw video3/video6, RES 494x1080 + touch-comp",
+      "area": [
+        713,
+        0,
+        1206,
+        1079
+      ]
+    }
+  ],
+  "notes": [
+    "Recents with real history (Phone dialer + Chrome onboarding cards) + empty state after Close all (247,813 corrected from 798).",
+    "close_all region eyeballed from 1920x1080 full frame (eyeballed-v1).",
+    "Staged via record_corpus (fresh-frame wait, bytes untouched); labels full-frame normalized."
+  ]
+}

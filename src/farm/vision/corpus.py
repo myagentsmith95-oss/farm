@@ -7,13 +7,14 @@ and coarse tappable regions. Region boxes in v1 are eyeballed from the
 frames themselves (`source: eyeballed-v1`) — good enough to score a matcher
 against, due for calibration refinement in the geometry step.
 """
+
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass
 from pathlib import Path
 
-STATES = ("drawer", "home", "onboarding")
+STATES = ("drawer", "home", "onboarding", "recents")
 COORDS = ("crop", "full")
 
 
@@ -146,10 +147,25 @@ def load_labels(root: str | Path) -> list[FrameLabel]:
             region_coords = item.get("coords", coords)
             if region_coords not in COORDS:
                 raise ValueError(f"region in {frame_id!r} has unknown coords")
-            regions.append(Region(name=name, x0=x0, y0=y0, x1=x1, y1=y1,
-                                  source=source, coords=str(region_coords)))
-        labels.append(FrameLabel(frame_id=frame_id, state=str(state),
-                                 regions=tuple(regions), coords=str(coords)))
+            regions.append(
+                Region(
+                    name=name,
+                    x0=x0,
+                    y0=y0,
+                    x1=x1,
+                    y1=y1,
+                    source=source,
+                    coords=str(region_coords),
+                )
+            )
+        labels.append(
+            FrameLabel(
+                frame_id=frame_id,
+                state=str(state),
+                regions=tuple(regions),
+                coords=str(coords),
+            )
+        )
     return labels
 
 

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "labels": [
+    {
+      "frame_id": "5C63002523_recents-history-full",
+      "state": "recents",
+      "coords": "full",
+      "regions": [
+        {
+          "name": "close_all",
+          "x0": 0.45,
+          "y0": 0.725,
+          "x1": 0.55,
+          "y1": 0.78,
+          "source": "eyeballed-v1",
+          "coords": "full"
+        }
+      ]
+    },
+    {
+      "frame_id": "5C63002523_recents-empty-full",
+      "state": "recents",
+      "coords": "full",
+      "regions": []
+    }
+  ]
+}
