@@ -12,6 +12,8 @@ class FakeTransport:
         self.sent.append(list(argv))
         if len(argv) >= 5 and argv[1:3] == ["settings", "get"]:
             key = "settings:" + argv[-1]
+        elif len(argv) >= 2 and argv[1] == "ip":
+            key = "ip:wlan0"
         else:
             key = argv[-1]
         if key in self.values:
@@ -49,3 +51,17 @@ def test_missing_keys_become_none_not_failure():
     identity = collect_device_info(FakeTransport({}), "seat9")
     assert identity.model is None
     assert identity.phone_serial is None
+    assert identity.ip is None
+
+
+def test_collect_reads_wifi_ip():
+    identity = collect_device_info(
+        FakeTransport(
+            {
+                **VALUES,
+                "ip:wlan0": "16: wlan0    inet 192.168.0.155/24 brd x scope global",
+            }
+        ),
+        "seat9",
+    )
+    assert identity.ip == "192.168.0.155"
