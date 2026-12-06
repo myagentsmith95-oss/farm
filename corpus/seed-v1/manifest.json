@@ -74,6 +74,10 @@
     "Byte-for-byte copies of the evidence run; /dev/videoN numbers",
     "from that run are stale (kernel numbering moves) \u2014 card by-path",
     "is the stable identity. Crop sizes vary per shot (crop jitter);",
-    "01-current and 03-after-swipe-2 on 5C63001367 are byte-identical."
+    "01-current and 03-after-swipe-2 on 5C63001367 are byte-identical.",
+    "Drawer shots are vertically truncated (422-423x609, no dock or nav bar):",
+    "the Nov-22 crop detector amputated the drawer's near-black bottom half.",
+    "Fixed by the glass-floor crop (C90); live crops are full 510x1080.",
+    "Home shots are full-panel. Labels stay valid (all boxes in-frame)."
   ]
 }

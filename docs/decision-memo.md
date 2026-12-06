@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.84
-**Supersedes:** ADF-DEC-V1.83 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.85
+**Supersedes:** ADF-DEC-V1.84 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -129,6 +129,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C114 | Vision-ahead-of-W3 deviation (owner-approved 6 Dec 2026): corpus, matcher and probe work start before the W2 soak completes. No new hardware touched: seat-1 keeps the unbroken soak, seat-2 is the dev seat; HTTP-only tooling (snapshot endpoint, soak watcher) is soak-safe by construction. ADB device work stays blocked until the W2 exit. | §15, O8 | settled |
 | C115 | Soak watcher `tools/soak_watcher.py` (9 tests): polls /api/seats + raw last_error text only, never opens V4L2 or serial. Sustained NO_SIGNAL (HDMI reason) or other capture ERROR past --for (default 120 s) trips FAIL and restarts that seat's window; BLACK never fails; stalled frames_sent trips FAIL:STALL; OK clears the dark timer. State in var/soak.json. Serial BOOT banners are not visible over HTTP yet, so BOOT enforcement stays on the diagnose baseline until a backend boot counter is exposed. | §15, O8 | settled |
 | C116 | Seed corpus v1 committed: 6 real phone frames (drawer/home, both seats) copied byte-for-byte from the gitignored 2026-11-22 evidence run via tools/seed_corpus.py, with sha256 manifest + hardware provenance (board serial, card by-path). Human labels.json holds screen state + coarse eyeballed regions (source eyeballed-v1, due for calibration refinement). Loader farm.vision.corpus validates manifest/labels strictly (closed state vocabulary, 0..1 regions). 5 new tests; corpus is the CI subset (474 KB). O7 stays open: states are photographed truth, regions provisional. | vision, O7 | settled |
+| C117 | WebP investigated and rejected with numbers: OpenCV webp100 is not bit-exact (no true lossless without Pillow, which is not a dependency); webp90 encode costs 131-523 ms/frame vs JPEG 9-23 ms (10-20x slower, breaks the pump fps budget); on photo-like 1080p webp90 saves nothing over JPEG-90 (1.39 vs 1.44 MB) and PNG explodes to 6.1 MB. Source pixels are already lossy MJPG, so bit-exact archiving preserves card artifacts, not truth. Decision: live path stays JPEG; corpus archival JPEG q95 (PNG for tiny UI crops). | vision | settled |
 
 **Open items carried forward**
 
