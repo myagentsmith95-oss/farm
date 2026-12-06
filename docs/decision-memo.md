@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.95
-**Supersedes:** ADF-DEC-V1.94 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.96
+**Supersedes:** ADF-DEC-V1.95 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -140,6 +140,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C125 | Touch compensation wired into the console (owner-ordered seat-1 validation): `geometry.compensate_board_x/y` (pure inverse of the HDMI viewport map) + `Esp32SerialBackend(touch_comp=...)` (None = identity) + `--touch-comp seat=display_w,display_h,x_tr,x_sc,y_tr,y_sc` (repeatable, per-seat). Seat-2 values from C124 dumpsys: `1080,2220,-1563,0.128448,0,0.067749`; same offset verified on seat-1 (same model/hub). Proven live through the new code path: backend `Tap(60/494,1040/1080)` sent wire `TAP 199 1040` and opened Recents on seat-2 AND seat-1 (both photographed, both parked Home after). 756 tests. Next: re-enroll nav macros with compensation on, then matcher MVP. | §15, O8 | settled |
 | C126 | Matcher MVP (vision track PR-5): `vision/match.py` grayscale normalized-correlation template matcher (OpenCV, permissive license, outside the Maa W5 gate) + corpus-scored tests: synthetic square exact, chrome_icon self-match 1.0, cross-frame (seat-2 drawer 01->03) 1.0 inside label region. Pure function, no devices; callers own the enroll threshold. 760 tests. | vision | settled |
 | C127 | Seed-v3 recents corpus + close_all eval (owner-ordered history): Phone dialer + Chrome reopened via HID to build a real 2-card stack; Recents recorded properly via record_corpus (fresh-frame wait, bytes untouched, 1920x1080 + area); Close all corrected to (247,813) — first (247,798) missed, verified by Recents recheck (cards remained), retry cleared to 'No recently used apps'. Seed-v3 commits history + empty frames with close_all region (full coords) and recents state (corpus STATES += recents). Matcher scores close_all 1.0 inside on history, 0.51 outside on empty — discriminative eval pair. Enrolled macro corrected: CloseAll = Tap(247/494, 813/1080). 763 tests. | vision, §15 | settled |
+| C128 | Clean-park tool `tools/park_seat.py` (owner-requested): steps recents / close-all / home runnable separately, `clean` runs all three. Recents fails closed without --touch-comp (C124); close-all enrolled at (247,813) (C127 correction); home is KEY HOME x2. Proven live on dev seat: PARK-OK recents+close-all+home, phone verified Home. Never targets the soak seat unless its serial is named. 766 tests. | §15 | settled |
 
 **Open items carried forward**
 
