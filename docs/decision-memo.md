@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.83
-**Supersedes:** ADF-DEC-V1.82 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.84
+**Supersedes:** ADF-DEC-V1.83 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -128,6 +128,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C113 | W2 exit review: every §15 item now carries photographed proof except the soak (tap lands, HOME, nav-BACK, focus-then-activate ENTER, DEL, TEXT, drawer recents via nav tap, 51/51 vectors on touch-fw-3.3, watchdog/STOP verified idle with no spurious release). Soak watch runs from the 2026-12-05 20:41 UTC diagnose baseline (RESULT OK, zero BOOTs, ACTIVE/ACTIVE); morning check 2026-12-06 clean after ~10 h (~670k frames, no errors, both phones at Home). Rule: 7-day window; any BOOT banner or NO_SIGNAL stretch fails it, and the exit unlocks W3. | §15, O8 | settled |
 | C114 | Vision-ahead-of-W3 deviation (owner-approved 6 Dec 2026): corpus, matcher and probe work start before the W2 soak completes. No new hardware touched: seat-1 keeps the unbroken soak, seat-2 is the dev seat; HTTP-only tooling (snapshot endpoint, soak watcher) is soak-safe by construction. ADB device work stays blocked until the W2 exit. | §15, O8 | settled |
 | C115 | Soak watcher `tools/soak_watcher.py` (9 tests): polls /api/seats + raw last_error text only, never opens V4L2 or serial. Sustained NO_SIGNAL (HDMI reason) or other capture ERROR past --for (default 120 s) trips FAIL and restarts that seat's window; BLACK never fails; stalled frames_sent trips FAIL:STALL; OK clears the dark timer. State in var/soak.json. Serial BOOT banners are not visible over HTTP yet, so BOOT enforcement stays on the diagnose baseline until a backend boot counter is exposed. | §15, O8 | settled |
+| C116 | Seed corpus v1 committed: 6 real phone frames (drawer/home, both seats) copied byte-for-byte from the gitignored 2026-11-22 evidence run via tools/seed_corpus.py, with sha256 manifest + hardware provenance (board serial, card by-path). Human labels.json holds screen state + coarse eyeballed regions (source eyeballed-v1, due for calibration refinement). Loader farm.vision.corpus validates manifest/labels strictly (closed state vocabulary, 0..1 regions). 5 new tests; corpus is the CI subset (474 KB). O7 stays open: states are photographed truth, regions provisional. | vision, O7 | settled |
 
 **Open items carried forward**
 
@@ -139,7 +140,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | O4 | ADB-only seats: measure screencap latency in W3 and decide whether those seats get a looser budget or a lower cycle rate. | open, W3 |
 | O5 | Share of ADB-only seats among the fifty, and whether they ever also get an ESP32 and capture card as a fallback. | open |
 | O6 | Firmware/protocol versions at handshake are now reported by `VERSION` (C64); ADB screencap (C9) stays proposed until W3. Seat resolution and the profile store landed with C20. | open (ADB part only, W3) |
-| O7 | The dual-client test uses synthetic labelled frames; replace with recorded footage from target phones before the W5 probe (R9). | open, before W5 |
+| O7 | The dual-client test uses synthetic labelled frames; seed-v1 (C116) replaces the placeholder with 6 photographed frames + human states (regions eyeballed, provisional) — full recorded-footage corpus still due before the W5 probe (R9). | open, before W5 |
 | O8 | Task 13: heartbeat/STOP/dedup, PATH and the architecture §15 no-ADB acceptance checklist. Done: golden vectors (51/51 on both boards, touch-fw-3.3), flashing toolchain + N-board flash tool, version/reset-reason banner, composite KEY/TEXT + counted DEL firmware, per-seat RES sync (gated), no-reset/RES tool discipline, focus-settle typing, soak watcher (C115). Physically verified on both phones: taps land, `KEY HOME` returns home, `TEXT` types visibly, `KEY DEL` deletes, `KEY ENTER` focuses then activates (C102), nav-BACK works (0x224 ignored, C94), recents via nav tap (C101). Remaining: zero-reset soak on seat-1 only (seat-2 is dev per C114) — watch runs from the 2026-12-05 20:41 UTC baseline (RESULT OK, zero BOOTs), 7-day window, watcher polls /api/seats with BLACK exempt. Exit unlocks W3. Owner TBD, W2. | open, W2 |
 | O9 | No LICENSE file is committed by owner decision (22 November 2026). The farm and experiments repositories remain unlicensed until a choice is made; this is a known gap, not an oversight. | open, owner: user |
 | O10 | N5: document that `Frame.captured_ns` is host arrival time; measure content-to-input latency for ADB screencap (ties O4/R10). | open, W3 |

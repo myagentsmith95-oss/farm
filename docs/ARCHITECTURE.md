@@ -1,10 +1,10 @@
 # Android Device Farm — Project Documentation
 
 **Version:** 1.2 · December 1, 2026
-**Baselines:** farm repo @ `main` (memo V1.83, 731 tests green) ·
+**Baselines:** farm repo @ `main` (memo V1.84, 736 tests green) ·
 experiments repo `stop-esp32-s3-to-reboot` @ `c29950e` (working hardware proof)
 **Status as of:** 1 December 2026 — fix tasks 1–12 and the first W2 serial slice are
-complete (see the memo change log, C25–C115). The farm baseline is stated by memo version
+complete (see the memo change log, C25–C116). The farm baseline is stated by memo version
 and test count because a git hash goes stale on every merge; the experiments hash anchors
 the hardware facts in §§3–8, which were **not** changed by this status refresh.
 **Status labels used everywhere:** [proven] = runs on real hardware in experiments ·
@@ -470,7 +470,7 @@ deferred to W9 as a performance item — see the memo's open items.
 | No-ADB phone acceptance (R1) | in W2 acceptance (§15): all items verified except the soak run |
 | Consumer HOME/BACK mapping per ROM | verified: HOME works both seats; BACK ignored (0x224) so nav-bar tap is the actuator (C94, C99) |
 | Latency budget 300–500 ms; ADB screencap latency (O4) | [unverified] — W3 |
-| Maa rubric (O1), W9 numeric criteria (O2), feature mapping (O3), corpus (O7) | open, unchanged |
+| Maa rubric (O1), W9 numeric criteria (O2), feature mapping (O3), corpus (O7: seed-v1 committed — 6 real frames + human labels, regions eyeballed/provisional) | open, unchanged |
 | N5–N10 design items | tracked, see §10 |
 | 50-seat USB bandwidth / hub topology (R8) | measure in W3/W9 |
 | Coverage/allocation percentages (57/55/35) | planning estimates, not measurements |
