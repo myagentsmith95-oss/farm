@@ -161,6 +161,7 @@ class Esp32SerialBackend:
         height: int,
         timeout_s: float = 5.0,
         strict_version: bool = False,
+        touch_comp: Mapping[str, float] | None = None,
     ) -> None:
         self._serial = serial
         self.width = width
@@ -173,6 +174,30 @@ class Esp32SerialBackend:
         self.firmware_version: str | None = None
         self.protocol_version: str | None = None
         self.version_mismatch: str | None = None
+        # C124: optional per-seat external-viewport compensation. None means
+        # identity (existing behavior). Keys: display_w/h, x/y_translate/scale
+        # from `dumpsys input` for this seat's digitizer.
+        self._touch_comp = dict(touch_comp) if touch_comp else None
+
+    def _comp_x(self, px: int) -> int:
+        if not self._touch_comp:
+            return px
+        from farm.calibration.geometry import compensate_board_x
+
+        c = self._touch_comp
+        return compensate_board_x(
+            px, self.width, int(c["display_w"]), float(c["x_translate"]), float(c["x_scale"])
+        )
+
+    def _comp_y(self, py: int) -> int:
+        if not self._touch_comp:
+            return py
+        from farm.calibration.geometry import compensate_board_y
+
+        c = self._touch_comp
+        return compensate_board_y(
+            py, self.height, int(c["display_h"]), float(c["y_translate"]), float(c["y_scale"])
+        )
 
     def supports(self, action: object) -> bool:
         return not self.closed and _supported_action(action)
@@ -189,8 +214,8 @@ class Esp32SerialBackend:
         if isinstance(action, Tap):
             command: dict[str, Any] = {
                 "name": "tap",
-                "x": _to_pixels(action.x, self.width),
-                "y": _to_pixels(action.y, self.height),
+                "x": self._comp_x(_to_pixels(action.x, self.width)),
+                "y": self._comp_y(_to_pixels(action.y, self.height)),
             }
         elif isinstance(action, Swipe):
             if not _MIN_SWIPE_MS <= action.duration_ms <= _MAX_SWIPE_MS:
@@ -202,10 +227,10 @@ class Esp32SerialBackend:
             extra_s = action.duration_ms / 1000.0
             command = {
                 "name": "swipe",
-                "x1": _to_pixels(action.x1, self.width),
-                "y1": _to_pixels(action.y1, self.height),
-                "x2": _to_pixels(action.x2, self.width),
-                "y2": _to_pixels(action.y2, self.height),
+                "x1": self._comp_x(_to_pixels(action.x1, self.width)),
+                "y1": self._comp_y(_to_pixels(action.y1, self.height)),
+                "x2": self._comp_x(_to_pixels(action.x2, self.width)),
+                "y2": self._comp_y(_to_pixels(action.y2, self.height)),
                 "ms": action.duration_ms,
             }
         elif isinstance(action, Key):

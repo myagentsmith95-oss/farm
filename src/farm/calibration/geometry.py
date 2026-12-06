@@ -86,3 +86,36 @@ def describe_mismatch(
         f"RES {res_w}x{res_h} vs crop {crop_w}x{crop_h}: "
         f"dx {dx * 100:.1f}%, dy {dy * 100:.1f}% exceeds {tol * 100:.1f}%"
     )
+
+
+# C124: USB HID is external, so Android maps raw 0..32767 through the HDMI
+# viewport (XTranslate/XScale from `dumpsys input`). Only a subrange lands on
+# the phone display; the rest is off-screen and dropped with no crosshair.
+# Host-side fix: invert the map so a board pixel lands where aimed.
+# Identity when translate=0 and scale maps RES exactly (Y on our rig).
+def compensate_board_x(
+    board_x: int,
+    res_w: int,
+    display_w: int,
+    x_translate: float,
+    x_scale: float,
+) -> int:
+    """Board pixel -> compensated board pixel for the external-viewport offset."""
+    dx = board_x / res_w * display_w
+    raw = (dx - x_translate) / x_scale
+    comp = int(raw * res_w / 32767 + 0.5)
+    return max(0, min(res_w, comp))
+
+
+def compensate_board_y(
+    board_y: int,
+    res_h: int,
+    display_h: int,
+    y_translate: float,
+    y_scale: float,
+) -> int:
+    """Board pixel -> compensated board pixel (Y; identity on our rig)."""
+    dy = board_y / res_h * display_h
+    raw = (dy - y_translate) / y_scale
+    comp = int(raw * res_h / 32767 + 0.5)
+    return max(0, min(res_h, comp))
