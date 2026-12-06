@@ -55,7 +55,7 @@ src/farm/testing/lease.py src/farm/testing/event_log.py src/farm/testing/maa_stu
 src/farm/testing/fake_serial.py
 src/farm/adapters/__init__.py src/farm/adapters/esp32_serial.py src/farm/adapters/adb_transport.py src/farm/adapters/adb_backend.py src/farm/adapters/adb_capture.py
 src/farm/adapters/udev.py src/farm/adapters/uvc_cv2.py src/farm/adapters/console_frames.py
-src/farm/registry/__init__.py src/farm/registry/profiles.py src/farm/registry/seats.py src/farm/calibration/__init__.py src/farm/calibration/geometry.py
+src/farm/registry/__init__.py src/farm/registry/profiles.py src/farm/registry/seats.py src/farm/registry/seat_config.py src/farm/calibration/__init__.py src/farm/calibration/geometry.py
 src/farm/capture/__init__.py src/farm/capture/settle.py src/farm/control/__init__.py src/farm/control/input_router.py src/farm/control/action_router.py src/farm/runner/__init__.py src/farm/runner/event_log.py
 src/farm/vision/__init__.py src/farm/vision/corpus.py src/farm/vision/match.py src/farm/console/__init__.py src/farm/console/views/__init__.py
 src/farm/console/stream.py src/farm/adapters/http_ws.py src/farm/console/views/templates/index.html src/farm/console/views/templates/seat.html src/farm/console/views/static/app.js src/farm/console/views/static/style.css
@@ -74,7 +74,7 @@ tests/properties/test_device_profile.py tests/properties/test_actions.py tests/p
 tests/properties/test_matching_models.py tests/properties/test_events_lease_models.py
 tests/properties/test_event_model.py tests/properties/test_event_stream_invariants.py
 tests/properties/test_seat_models.py
-tests/registry/test_profile_store.py tests/registry/test_seat_registry.py tests/registry/test_sim_core.py
+tests/registry/test_profile_store.py tests/registry/test_seat_registry.py tests/registry/test_sim_core.py tests/registry/test_seat_config.py
 tests/contracts/input_backend_suite.py tests/contracts/test_fake_input_backend.py
 tests/contracts/capture_source_suite.py tests/contracts/test_fake_capture_source.py
 tests/contracts/matching_suite.py tests/contracts/test_fake_matching.py
