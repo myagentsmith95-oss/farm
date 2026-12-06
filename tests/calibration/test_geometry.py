@@ -66,6 +66,21 @@ def test_c111_mismatch_is_flagged_with_percent():
     assert note is not None and "5.6%" in note
 
 
+def test_c124_compensation_inverts_external_viewport():
+    from farm.calibration.geometry import compensate_board_x, compensate_board_y
+
+    # Seat-2 dumpsys input Device 28: XTranslate -1563, XScale 0.128448,
+    # display 1080 wide; RES 494x1080. Only raw 12168..20577 lands on screen.
+    assert compensate_board_x(60, 494, 1080, -1563.0, 0.128448) == 199
+    assert compensate_board_x(0, 494, 1080, -1563.0, 0.128448) == 183
+    assert compensate_board_x(494, 494, 1080, -1563.0, 0.128448) == 310
+    # Middle is the fixed point: center maps to center.
+    assert compensate_board_x(247, 494, 1080, -1563.0, 0.128448) == 247
+    # Y offset is 0 on our rig: identity through the viewport.
+    assert compensate_board_y(700, 1080, 2220, 0.0, 0.067749) == 700
+    assert compensate_board_y(1040, 1080, 2220, 0.0, 0.067749) == 1040
+
+
 def test_seed_manifest_dims_match_real_jpegs():
     import cv2
 

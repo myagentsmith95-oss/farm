@@ -214,6 +214,27 @@ def test_perform_swipe_converts_all_four_coordinates():
     assert serial.sent == [b"SWIPE 0 1019 494 0 250\n"]
 
 
+def test_touch_compensation_maps_edge_into_alive_band():
+    from farm.adapters.esp32_serial import Esp32SerialBackend
+    from farm.contracts.actions import Tap
+    from farm.testing.fake_serial import FakeEsp32Serial
+
+    comp = {
+        "display_w": 1080.0,
+        "display_h": 2220.0,
+        "x_translate": -1563.0,
+        "x_scale": 0.128448,
+        "y_translate": 0.0,
+        "y_scale": 0.067749,
+    }
+    serial = FakeEsp32Serial()
+    backend = Esp32SerialBackend(serial, width=494, height=1080, timeout_s=0.05, touch_comp=comp)
+    serial.feed("DONE")
+    # Crop x=60/494 (norm 0.1215) is dead uncompensated; compensated -> 199.
+    backend.perform(Tap(x=60 / 494, y=1040 / 1080))
+    assert serial.sent == [b"TAP 199 1040\n"]
+
+
 def test_swipe_below_firmware_minimum_is_rejected_before_sending():
     serial, backend = make_backend()
     with pytest.raises(ValueError):
