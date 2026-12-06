@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.86
-**Supersedes:** ADF-DEC-V1.85 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.87
+**Supersedes:** ADF-DEC-V1.86 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -131,6 +131,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C116 | Seed corpus v1 committed: 6 real phone frames (drawer/home, both seats) copied byte-for-byte from the gitignored 2026-11-22 evidence run via tools/seed_corpus.py, with sha256 manifest + hardware provenance (board serial, card by-path). Human labels.json holds screen state + coarse eyeballed regions (source eyeballed-v1, due for calibration refinement). Loader farm.vision.corpus validates manifest/labels strictly (closed state vocabulary, 0..1 regions). 5 new tests; corpus is the CI subset (474 KB). O7 stays open: states are photographed truth, regions provisional. | vision, O7 | settled |
 | C117 | WebP investigated and rejected with numbers: OpenCV webp100 is not bit-exact (no true lossless without Pillow, which is not a dependency); webp90 encode costs 131-523 ms/frame vs JPEG 9-23 ms (10-20x slower, breaks the pump fps budget); on photo-like 1080p webp90 saves nothing over JPEG-90 (1.39 vs 1.44 MB) and PNG explodes to 6.1 MB. Source pixels are already lossy MJPG, so bit-exact archiving preserves card artifacts, not truth. Decision: live path stays JPEG; corpus archival JPEG q95 (PNG for tiny UI crops). | vision | settled |
 | C118 | Geometry map `farm.calibration.geometry` (stdlib-only, 6 tests): one tested home for crop/RES/full-frame conversions — inclusive area bounds, crop<->full both directions, half-up pixel mapping, RES-vs-crop scale + mismatch note. Pinned against producers: full-frame map agrees with the overlay remap, pixel mapping agrees with the serial backend, the C111 6% case (RES 494x1019 vs crop 494x1080) trips the note with 5.6%, seed manifest dims match real JPEG dims. Property test pins round-trip identity. | vision | settled |
+| C119 | Board pairing re-verified by causal tap 6 Dec 2026 (console briefly dropped --serial to free both boards, frames kept flowing): 5C63001367 drives seat1 (diff 37.4 vs 0.00), 5C63002523 drives seat2 (diff 141.95 vs 0.01) — confirms the by-path DEFAULT_MAP (Dec 1), which is unchanged and correct; C66's /dev/videoN labels are stale node numbering, another case for never using videoN as identity (C59). Probe taps opened Weather on both phones (widget hit); parked back Home with KEY HOME — seat2's first HOME raced the app launch (DONE without effect), re-send + screenshot parked it (diff 0.1 vs Home baseline). Zero BOOT, zero NO_SIGNAL throughout: soak exit criterion intact (seat1's screen changed, no reset/signal loss). Console restarted with --serial seat1 only (01367); seat2's board (02523) is free for dev tools; wake is now provably correct for seat1. | §15, O8 | settled |
 
 **Open items carried forward**
 
