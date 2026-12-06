@@ -1,10 +1,10 @@
 # Android Device Farm — Project Documentation
 
 **Version:** 1.2 · December 1, 2026
-**Baselines:** farm repo @ `main` (memo V1.81, 722 tests green) ·
+**Baselines:** farm repo @ `main` (memo V1.82, 722 tests green) ·
 experiments repo `stop-esp32-s3-to-reboot` @ `c29950e` (working hardware proof)
 **Status as of:** 1 December 2026 — fix tasks 1–12 and the first W2 serial slice are
-complete (see the memo change log, C25–C112). The farm baseline is stated by memo version
+complete (see the memo change log, C25–C113). The farm baseline is stated by memo version
 and test count because a git hash goes stale on every merge; the experiments hash anchors
 the hardware facts in §§3–8, which were **not** changed by this status refresh.
 **Status labels used everywhere:** [proven] = runs on real hardware in experiments ·
@@ -465,10 +465,10 @@ deferred to W9 as a performance item — see the memo's open items.
 |---|---|
 | LICENSE for both repos | No LICENSE file by owner decision (22 Nov 2026); tracked as memo O9. |
 | by_id synthesis rule for serial-less capture cards | Decided in memo C32: synthesized `vendor:product` + USB port path, owned by the udev adapter. |
-| Nav-bar/gesture macro coordinates per phone model | enroll during W2 acceptance |
-| Rotation / landscape crop handling | [unverified] per phone |
-| No-ADB phone acceptance (R1) | pending hardware; tap+swipe already proven on one phone |
-| Consumer HOME/BACK mapping per ROM | [unverified] — W2 checklist |
+| Nav-bar/gesture macro coordinates per phone model | enrolled + verified both seats (nav 111/246/380x990, tap-to-type with 500 ms focus settle, C112) |
+| Rotation / landscape crop handling | dropped — vertical-only operation (owner decision Dec 2026, C95) |
+| No-ADB phone acceptance (R1) | in W2 acceptance (§15): all items verified except the soak run |
+| Consumer HOME/BACK mapping per ROM | verified: HOME works both seats; BACK ignored (0x224) so nav-bar tap is the actuator (C94, C99) |
 | Latency budget 300–500 ms; ADB screencap latency (O4) | [unverified] — W3 |
 | Maa rubric (O1), W9 numeric criteria (O2), feature mapping (O3), corpus (O7) | open, unchanged |
 | N5–N10 design items | tracked, see §10 |
@@ -483,28 +483,37 @@ the no-reset open + BOOT monitoring; `uvc_cv2.py` with MJPG + no-signal + active
 `udev.py` with coldplug enumeration). Extend firmware: composite keyboard + consumer
 (HOME/BACK), heartbeat/STOP/dedup, version banner, PATH; golden vectors both sides.
 Task 13 acceptance on the **no-ADB phone**:
-- [ ] enumerates as a direct touch screen; tap lands correctly in vertical orientation
-  (no rotation support — owner decision Dec 2026)
-- [ ] HOME via consumer key (proven both seats); BACK via nav-bar tap (consumer 0x224
-  is ignored by this ROM — C94); ENTER/DEL/TEXT in a text field (English IME)
-- [ ] recents via enrolled touch macro
+- [x] enumerates as a direct touch screen; taps land (vertical only; nav grid
+  111/246/380x990, drawer icons, Play Store search + submit — all photographed)
+- [x] HOME via consumer key (both seats); BACK via nav-bar tap (consumer 0x224
+  is ignored by this ROM — C94); ENTER/DEL/TEXT verified in a real text field
+  (drawer search, English IME — C102, `tap_then_type` focus settle)
+- [x] recents via enrolled nav-bar tap (Recents overview photographed, C101;
+  `PATH` swipe-hold opens the drawer on 3-button-nav phones, kept as the
+  gesture primitive)
 - [ ] zero resets across a full session; BOOT recovery re-handshakes and re-RESes
-- [ ] watchdog/STOP releases contacts (implemented: boot release + silence-with-contacts-down release; STOP verified idle on both seats)
+  (soak running since 2026-12-05 20:41 UTC; morning check 2026-12-06: ~10 h,
+  zero BOOT banners, both cards ACTIVE)
+- [x] watchdog/STOP releases contacts (boot release + silence-with-contacts-down
+  release; STOP verified idle both seats; no spurious WDOG after gestures, C108)
 - [x] all golden vectors green on Python and firmware (51/51 on both seats, 6 Dec 2026, touch-fw-3.3)
 
 Verification status (4 December 2026) — what was actually observed on hardware:
 taps land; `KEY HOME` returns to home on both phones;
 `TEXT hello world` types visibly and `KEY DEL 6` deletes visibly on both phones;
-BOOT recovery (forced reset → re-handshake → re-RES) verified; recents opened via
-nav button (touch macro not enrolled); zero-reset soak still open. STOP verified idle
-on both seats; the 3.3 watchdog only fires on a real stuck contact (verified: no
-spurious release after gestures). Rotations were never tested and are now out of scope
-(vertical-only operation, owner decision Dec 2026).
+BOOT recovery (forced reset → re-handshake → re-RES) verified.
+Soak watch (from 2026-12-05 20:41 UTC): diagnose `RESULT: OK`, both boards READY
+with zero BOOT banners, both cards ACTIVE with the stable glass crop; morning
+check 2026-12-06 after ~10 h clean runtime (~670k frames, no errors, phones at
+Home on camera). Soak rule: 7-day window from the baseline; any BOOT banner or
+NO_SIGNAL stretch fails it.
 Verification update (6 December 2026): `KEY BACK` (consumer 0x224) reports DONE
 but changes nothing on either phone (Play splash and drilled-in Connections
 submenu both unchanged); the on-screen `<-` and the bottom nav-bar `<`
 (`TAP 380 990`) both return correctly, so touch back works and only the HID
-mapping is ignored by this ROM. ENTER still open.
+mapping is ignored by this ROM. `KEY ENTER` proven on both seats the same day
+(drawer search + `TEXT maps`, first ENTER focuses the Maps result, second
+ENTER launches Maps — C102).
 **W3:** shared-frame access first — one opener per card with an HTTP snapshot endpoint
 so tools, vision and the browser drink from the same frames without contending on
 V4L2 (C97); then the capture loop in the farm + latency measurement
