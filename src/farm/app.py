@@ -4,6 +4,7 @@ Explicit wiring only: each seat needs `--seat ID=VIDEO_DEV`, and seats that
 should inject input also need `--serial ID=PORT` plus `--resolution`. No demo
 traffic unless `--demo` is passed — the console never touches phones on its own.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -11,11 +12,15 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 import cv2
 import numpy as np
 import uvicorn
 
+from farm.adapters.adb_backend import AdbBackend
+from farm.adapters.adb_capture import AdbCaptureSource
+from farm.adapters.adb_transport import SubprocessAdbTransport
 from farm.adapters.esp32_serial import Esp32SerialBackend, open_esp32_no_reset
 from farm.adapters.http_ws import create_app
 from farm.adapters.udev import (
@@ -30,7 +35,9 @@ from farm.console.wake import WakeOnDark
 from farm.contracts.actions import Action, Swipe, Tap
 from farm.contracts.errors import FarmError
 from farm.contracts.frame import Frame, FrameSource
+from farm.contracts.models import InputMode
 from farm.control.input_router import ActionObserver
+from farm.registry.seat_config import load_seats_file
 from farm.runner.event_log import InMemoryEventLog
 from farm.testing.input import FakeInputBackend
 
@@ -65,7 +72,9 @@ def parse_touch_comp(entries: Sequence[str]) -> dict[str, dict[str, float]]:
     result: dict[str, dict[str, float]] = {}
     for entry in entries or []:
         if "=" not in entry:
-            raise ValueError(f"expected ID=display_w,display_h,x_tr,x_sc,y_tr,y_sc, got {entry!r}")
+            raise ValueError(
+                f"expected ID=display_w,display_h,x_tr,x_sc,y_tr,y_sc, got {entry!r}"
+            )
         seat_id, spec = entry.split("=", 1)
         seat_id = seat_id.strip()
         if not seat_id or not spec.strip():
@@ -76,9 +85,24 @@ def parse_touch_comp(entries: Sequence[str]) -> dict[str, dict[str, float]]:
             vals = [float(v) for v in spec.split(",")]
         except ValueError:
             raise ValueError(f"touch-comp needs six numbers, got {spec!r}")
-        if len(vals) != 6 or vals[0] <= 0 or vals[1] <= 0 or vals[3] == 0 or vals[5] == 0:
-            raise ValueError(f"touch-comp needs display_w>0,display_h>0,scales!=0, got {spec!r}")
-        keys = ("display_w", "display_h", "x_translate", "x_scale", "y_translate", "y_scale")
+        if (
+            len(vals) != 6
+            or vals[0] <= 0
+            or vals[1] <= 0
+            or vals[3] == 0
+            or vals[5] == 0
+        ):
+            raise ValueError(
+                f"touch-comp needs display_w>0,display_h>0,scales!=0, got {spec!r}"
+            )
+        keys = (
+            "display_w",
+            "display_h",
+            "x_translate",
+            "x_scale",
+            "y_translate",
+            "y_scale",
+        )
         result[seat_id] = dict(zip(keys, vals))
     return result
 
@@ -95,7 +119,13 @@ def make_sim_refresh(width: int = 640, height: int = 480) -> Callable[[], Frame]
         x = (counter * 8) % width
         cv2.rectangle(img, (x, 0), (x + 40, height), (0, 200, 0), -1)
         cv2.putText(
-            img, f"sim {counter}", (20, 60), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (255, 255, 255), 2
+            img,
+            f"sim {counter}",
+            (20, 60),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1.5,
+            (255, 255, 255),
+            2,
         )
         data = cv2.imencode(".jpg", img)[1].tobytes()
         return Frame(
@@ -124,7 +154,7 @@ class Rig:
     )
     raw: bool = False
     watcher: WakeOnDark | None = None
-    backends: dict[str, Esp32SerialBackend] = field(default_factory=dict)
+    backends: dict[str, Any] = field(default_factory=dict)
     _teardown: list[Callable[[], None]] = field(default_factory=list)
 
     def close(self) -> None:
@@ -153,18 +183,22 @@ def _match_card(key: str, cards: Mapping[str, CaptureDevice]) -> CaptureDevice |
 
 def sync_seat_geometry(
     streams: Mapping[str, SeatStream],
-    backends: Mapping[str, Esp32SerialBackend],
+    backends: Mapping[str, Any],
     timeout_s: float = 8.0,
 ) -> list[str]:
     """Sync each serial seat's RES to its measured crop; returns log lines.
 
     Must run before the watcher/demo threads start: RES is a serial command
     and the backend contract is single-caller. Seats with no fresh frame
-    (dark) keep the configured RES and are reported, not failed.
+    (dark) keep the configured RES and are reported, not failed. ADB
+    backends have no RES to sync and are skipped.
     """
     notes: list[str] = []
     deadline = time.monotonic() + timeout_s
     for seat_id, backend in backends.items():
+        if not hasattr(backend, "sync_resolution"):
+            notes.append(f"{seat_id}: ADB backend, no RES sync")
+            continue
         stream = streams.get(seat_id)
         frame = None
         while time.monotonic() < deadline and frame is None:
@@ -189,15 +223,24 @@ def sync_seat_geometry(
     return notes
 
 
-def report_versions(backends: Mapping[str, Esp32SerialBackend]) -> list[str]:
+def report_versions(backends: Mapping[str, Any]) -> list[str]:
     """One human-readable line per board: identity or mismatch warning."""
     lines: list[str] = []
     for seat_id, backend in backends.items():
-        if backend.version_mismatch:
+        if getattr(backend, "mode", None) == InputMode.ADB:
+            lines.append(
+                f"{seat_id}: adb {getattr(backend, 'serial', '?')} "
+                f"{getattr(backend, 'display_w', '?')}x{getattr(backend, 'display_h', '?')}"
+            )
+        elif getattr(backend, "version_mismatch", None):
             lines.append(f"{seat_id}: WARNING {backend.version_mismatch}")
         else:
-            fw = backend.firmware_version or "unknown"
-            proto = f" {backend.protocol_version}" if backend.protocol_version else ""
+            fw = getattr(backend, "firmware_version", None) or "unknown"
+            proto = (
+                f" {backend.protocol_version}"
+                if getattr(backend, "protocol_version", None)
+                else ""
+            )
             lines.append(f"{seat_id}: firmware {fw}{proto}")
     return lines
 
@@ -206,54 +249,10 @@ def build_rig(args: argparse.Namespace) -> Rig:
     """Wire seats, observers and the demo loop. Raises on bad config."""
     rig = Rig()
     try:
-        serials = parse_mapping(args.serial, "PORT")
-        touch_comps = parse_touch_comp(getattr(args, "touch_comp", []))
-        width, height = (int(v) for v in args.resolution)
-        if args.sim:
-            observer = ActionObserver(FakeInputBackend(), rig.log, device_id="sim-0")
-            rig.streams["sim-0"] = SeatStream(
-                "sim-0", make_sim_refresh(), fps=args.fps, idle_fps=args.idle_fps
-            )
-            rig.streams["sim-0"].start()
-            rig._teardown.append(rig.streams["sim-0"].close)
-            _maybe_start_demo(rig, [(observer, args.demo if args.demo else 1.0)])
-            return rig
-        cards = {c.by_id: c for c in enumerate_capture_cards()}
-        boards = enumerate_esp32()
-        observed: list[tuple[ActionObserver, float]] = []
-        wakers: dict[str, ActionObserver] = {}
-        for seat_id, key in parse_mapping(args.seat, "VIDEO_DEV").items():
-            card = _match_card(key, cards)
-            if card is None:
-                raise ValueError(f"no capture card matches {key!r}")
-            source = UvcCaptureSource(card.video_dev, crop=not args.raw)
-            source.start()
-            rig._teardown.append(source.close)
-            rig.streams[seat_id] = SeatStream(
-                seat_id, source.refresh, fps=args.fps, idle_fps=args.idle_fps
-            )
-            rig.streams[seat_id].start()
-            rig._teardown.append(rig.streams[seat_id].close)
-            rig.raw = bool(args.raw)
-            if seat_id in serials:
-                board = _match_board(serials[seat_id], boards)
-                if board is None:
-                    raise ValueError(f"no ESP32 board matches {serials[seat_id]!r}")
-                try:
-                    handle = open_esp32_no_reset(board.port, baud=115200, timeout=1.0)
-                    hid = Esp32SerialBackend(
-                        handle, width, height, strict_version=args.strict_version,
-                        touch_comp=touch_comps.get(seat_id),
-                    )
-                    hid.handshake()
-                    hid.sync_resolution()
-                except (OSError, RuntimeError, FarmError) as exc:
-                    raise RuntimeError(f"seat {seat_id}: board failed: {exc}") from exc
-                rig.backends[seat_id] = hid
-                observer = ActionObserver(hid, rig.log, device_id=seat_id)
-                rig._teardown.append(hid.close)
-                observed.append((observer, args.demo))
-                wakers[seat_id] = observer
+        if getattr(args, "seats_file", None):
+            observed, wakers = _build_rig_from_configs(rig, args)
+        else:
+            observed, wakers = _build_rig_from_flags(rig, args)
         if not rig.streams:
             raise ValueError("no seats: pass --seat ID=VIDEO_DEV or --sim")
         if args.resync:
@@ -274,6 +273,152 @@ def build_rig(args: argparse.Namespace) -> Rig:
     except Exception:
         rig.close()
         raise
+
+
+def _build_rig_from_flags(
+    rig: Rig, args: argparse.Namespace
+) -> tuple[list[tuple[ActionObserver, float]], dict[str, ActionObserver]]:
+    """Legacy CLI-flag wiring: global RES for every HID seat."""
+    serials = parse_mapping(args.serial, "PORT")
+    touch_comps = parse_touch_comp(getattr(args, "touch_comp", []))
+    width, height = (int(v) for v in args.resolution)
+    if args.sim:
+        observer = ActionObserver(FakeInputBackend(), rig.log, device_id="sim-0")
+        rig.streams["sim-0"] = SeatStream(
+            "sim-0", make_sim_refresh(), fps=args.fps, idle_fps=args.idle_fps
+        )
+        rig.streams["sim-0"].start()
+        rig._teardown.append(rig.streams["sim-0"].close)
+        return [(observer, args.demo if args.demo else 1.0)], {}
+    cards = {c.by_id: c for c in enumerate_capture_cards()}
+    boards = enumerate_esp32()
+    observed: list[tuple[ActionObserver, float]] = []
+    wakers: dict[str, ActionObserver] = {}
+    for seat_id, key in parse_mapping(args.seat, "VIDEO_DEV").items():
+        card = _match_card(key, cards)
+        if card is None:
+            raise ValueError(f"no capture card matches {key!r}")
+        source = UvcCaptureSource(card.video_dev, crop=not args.raw)
+        source.start()
+        rig._teardown.append(source.close)
+        rig.streams[seat_id] = SeatStream(
+            seat_id, source.refresh, fps=args.fps, idle_fps=args.idle_fps
+        )
+        rig.streams[seat_id].start()
+        rig._teardown.append(rig.streams[seat_id].close)
+        rig.raw = bool(args.raw)
+        if seat_id in serials:
+            board = _match_board(serials[seat_id], boards)
+            if board is None:
+                raise ValueError(f"no ESP32 board matches {serials[seat_id]!r}")
+            try:
+                handle = open_esp32_no_reset(board.port, baud=115200, timeout=1.0)
+                hid = Esp32SerialBackend(
+                    handle,
+                    width,
+                    height,
+                    strict_version=args.strict_version,
+                    touch_comp=touch_comps.get(seat_id),
+                )
+                hid.handshake()
+                hid.sync_resolution()
+            except (OSError, RuntimeError, FarmError) as exc:
+                raise RuntimeError(f"seat {seat_id}: board failed: {exc}") from exc
+            rig.backends[seat_id] = hid
+            observer = ActionObserver(hid, rig.log, device_id=seat_id)
+            rig._teardown.append(hid.close)
+            observed.append((observer, args.demo))
+            wakers[seat_id] = observer
+    return observed, wakers
+
+
+def _build_rig_from_configs(
+    rig: Rig, args: argparse.Namespace
+) -> tuple[list[tuple[ActionObserver, float]], dict[str, ActionObserver]]:
+    """Seats-file wiring: per-seat RES/comp/display, HID and/or ADB seats.
+
+    Single-backend-per-seat for now: the primary is the first available mode
+    in profile order; a dual-mode seat's fallback is noted and ignored (the
+    per-action router in control/ covers it once observers route through it).
+    """
+    seats = load_seats_file(args.seats_file)
+    cards = {c.by_id: c for c in enumerate_capture_cards()}
+    boards = enumerate_esp32()
+    observed: list[tuple[ActionObserver, float]] = []
+    wakers: dict[str, ActionObserver] = {}
+    for seat in seats:
+        if seat.video_dev is not None:
+            card = _match_card(seat.video_dev, cards)
+            if card is None:
+                raise ValueError(f"no capture card matches {seat.video_dev!r}")
+            source: Any = UvcCaptureSource(card.video_dev, crop=not args.raw)
+        elif seat.adb_serial is not None:
+            source = AdbCaptureSource(
+                seat.adb_serial,
+                SubprocessAdbTransport(
+                    seat.adb_serial, getattr(args, "adb_bin", "adb")
+                ),
+            )
+        else:
+            raise ValueError(f"seat {seat.device_id}: no video_dev or adb_serial")
+        source.start()
+        rig._teardown.append(source.close)
+        rig.streams[seat.device_id] = SeatStream(
+            seat.device_id, source.refresh, fps=args.fps, idle_fps=args.idle_fps
+        )
+        rig.streams[seat.device_id].start()
+        rig._teardown.append(rig.streams[seat.device_id].close)
+        rig.raw = bool(args.raw)
+        candidates: dict[InputMode, Any] = {}
+        if InputMode.HID in seat.input_modes and seat.board_serial is not None:
+            board = _match_board(seat.board_serial, boards)
+            if board is None:
+                raise ValueError(f"no ESP32 board matches {seat.board_serial!r}")
+            try:
+                handle = open_esp32_no_reset(board.port, baud=115200, timeout=1.0)
+                comp = seat.touch_comp.model_dump() if seat.touch_comp else None
+                hid = Esp32SerialBackend(
+                    handle,
+                    seat.res_w,
+                    seat.res_h,
+                    strict_version=args.strict_version,
+                    touch_comp=comp,
+                )
+                hid.handshake()
+                hid.sync_resolution()
+            except (OSError, RuntimeError, FarmError) as exc:
+                raise RuntimeError(
+                    f"seat {seat.device_id}: board failed: {exc}"
+                ) from exc
+            candidates[InputMode.HID] = hid
+            rig._teardown.append(hid.close)
+        if InputMode.ADB in seat.input_modes and seat.adb_serial is not None:
+            assert seat.display_w is not None and seat.display_h is not None
+            adb = AdbBackend(
+                seat.adb_serial,
+                seat.display_w,
+                seat.display_h,
+                adb_bin=getattr(args, "adb_bin", "adb"),
+            )
+            candidates[InputMode.ADB] = adb
+        primary: Any | None = None
+        for mode in seat.input_modes:
+            if mode in candidates:
+                primary = candidates[mode]
+                break
+        if primary is None:
+            raise ValueError(
+                f"seat {seat.device_id}: no backend for {list(seat.input_modes)!r}"
+            )
+        if len(candidates) > 1:
+            print(
+                f"  {seat.device_id}: dual-mode, primary is {primary.mode.value} (fallback not routed yet)"
+            )
+        rig.backends[seat.device_id] = primary
+        observer = ActionObserver(primary, rig.log, device_id=seat.device_id)
+        observed.append((observer, args.demo))
+        wakers[seat.device_id] = observer
+    return observed, wakers
 
 
 def _maybe_start_demo(
@@ -351,29 +496,79 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--fps", type=float, default=10.0)
-    parser.add_argument("--idle-fps", type=float, default=1.0,
-                        help="pump rate with no viewers: keeps HDMI hot")
-    parser.add_argument("--wake-grace", type=float, default=30.0,
-                        help="seconds of NO_SIGNAL before one automatic HOME key")
-    parser.add_argument("--wake-cooldown", type=float, default=300.0,
-                        help="minimum seconds between automatic wakes per seat")
-    parser.add_argument("--seat", action="append", default=[], help="ID=VIDEO_DEV (repeatable)")
-    parser.add_argument("--serial", action="append", default=[], help="ID=PORT, opt-in HID input (repeatable)")
-    parser.add_argument("--resolution", nargs=2, type=int, default=[494, 1019], metavar=("W", "H"))
-    parser.add_argument("--demo", type=float, default=None, metavar="SECONDS",
-                        help="opt-in demo traffic between actions; off unless given")
-    parser.add_argument("--strict-version", action="store_true",
-                        help="refuse to run seats whose firmware identity mismatches")
-    parser.add_argument("--resync", action="store_true",
-                        help="re-sync each seat's RES to its measured crop at startup; "
-                        "off by default so calibrated coordinates keep working")
-    parser.add_argument("--touch-comp", action="append", default=[],
-                        help="ID=display_w,display_h,x_tr,x_sc,y_tr,y_sc (repeatable): "
-                        "per-seat external-viewport compensation from `dumpsys input` (C124); "
-                        "omitted seats stay identity")
-    parser.add_argument("--sim", action="store_true", help="one synthetic seat, no hardware")
-    parser.add_argument("--raw", action="store_true",
-                        help="serve whole uncropped captures; no limits from the detector")
+    parser.add_argument(
+        "--idle-fps",
+        type=float,
+        default=1.0,
+        help="pump rate with no viewers: keeps HDMI hot",
+    )
+    parser.add_argument(
+        "--wake-grace",
+        type=float,
+        default=30.0,
+        help="seconds of NO_SIGNAL before one automatic HOME key",
+    )
+    parser.add_argument(
+        "--wake-cooldown",
+        type=float,
+        default=300.0,
+        help="minimum seconds between automatic wakes per seat",
+    )
+    parser.add_argument(
+        "--seat", action="append", default=[], help="ID=VIDEO_DEV (repeatable)"
+    )
+    parser.add_argument(
+        "--serial",
+        action="append",
+        default=[],
+        help="ID=PORT, opt-in HID input (repeatable)",
+    )
+    parser.add_argument(
+        "--resolution", nargs=2, type=int, default=[494, 1019], metavar=("W", "H")
+    )
+    parser.add_argument(
+        "--demo",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help="opt-in demo traffic between actions; off unless given",
+    )
+    parser.add_argument(
+        "--strict-version",
+        action="store_true",
+        help="refuse to run seats whose firmware identity mismatches",
+    )
+    parser.add_argument(
+        "--resync",
+        action="store_true",
+        help="re-sync each seat's RES to its measured crop at startup; "
+        "off by default so calibrated coordinates keep working",
+    )
+    parser.add_argument(
+        "--touch-comp",
+        action="append",
+        default=[],
+        help="ID=display_w,display_h,x_tr,x_sc,y_tr,y_sc (repeatable): "
+        "per-seat external-viewport compensation from `dumpsys input` (C124); "
+        "omitted seats stay identity",
+    )
+    parser.add_argument(
+        "--seats-file",
+        default=None,
+        help="YAML rig file (per-seat RES/comp/display/modes); "
+        "replaces --seat/--serial/--resolution/--touch-comp when given",
+    )
+    parser.add_argument(
+        "--adb-bin", default="adb", help="ADB binary for seats-file ADB seats"
+    )
+    parser.add_argument(
+        "--sim", action="store_true", help="one synthetic seat, no hardware"
+    )
+    parser.add_argument(
+        "--raw",
+        action="store_true",
+        help="serve whole uncropped captures; no limits from the detector",
+    )
     args = parser.parse_args(argv)
     if args.demo is not None and args.demo <= 0:
         parser.error("--demo must be a positive number of seconds")

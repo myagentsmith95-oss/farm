@@ -1,4 +1,5 @@
 """Composition root tests: seat parsing and sim wiring (no hardware)."""
+
 import argparse
 import time
 
@@ -11,10 +12,25 @@ from tests.console.test_stream import jpeg_frame
 
 
 def make_args(**overrides):
-    base = dict(host="127.0.0.1", port=8123, fps=10.0, idle_fps=20.0, seat=[], sim=False,
-                serial=[], resolution=[494, 1019], demo=None, raw=False,
-                wake_grace=30.0, wake_cooldown=300.0, strict_version=False,
-                resync=False, touch_comp=[])
+    base = dict(
+        host="127.0.0.1",
+        port=8123,
+        fps=10.0,
+        idle_fps=20.0,
+        seat=[],
+        sim=False,
+        serial=[],
+        resolution=[494, 1019],
+        demo=None,
+        raw=False,
+        wake_grace=30.0,
+        wake_cooldown=300.0,
+        strict_version=False,
+        resync=False,
+        touch_comp=[],
+        seats_file=None,
+        adb_bin="adb",
+    )
     base.update(overrides)
     return argparse.Namespace(**base)
 
@@ -48,7 +64,9 @@ def test_parse_touch_comp_accepts_seat_mapping():
     assert parse_touch_comp([]) == {}
 
 
-@pytest.mark.parametrize("entry", ["seat2", "seat2=1,2,3", "seat2=a,b,c,d,e,f", "seat2=1080,2220,0,0,0,1"])
+@pytest.mark.parametrize(
+    "entry", ["seat2", "seat2=1,2,3", "seat2=a,b,c,d,e,f", "seat2=1080,2220,0,0,0,1"]
+)
 def test_parse_touch_comp_rejects_bad_spec(entry):
     from farm.app import parse_touch_comp
 
@@ -149,10 +167,14 @@ def _area_frame(x0, y0, x1, y1):
     from farm.contracts.frame import Frame, FrameSource
 
     img = np.full((8, 8, 3), 9, dtype=np.uint8)
-    return Frame(width=x1 - x0 + 1, height=y1 - y0 + 1, captured_ns=1,
-                 source=FrameSource.UVC,
-                 data=cv2.imencode(".jpg", img)[1].tobytes(),
-                 area=(x0, y0, x1, y1))
+    return Frame(
+        width=x1 - x0 + 1,
+        height=y1 - y0 + 1,
+        captured_ns=1,
+        source=FrameSource.UVC,
+        data=cv2.imencode(".jpg", img)[1].tobytes(),
+        area=(x0, y0, x1, y1),
+    )
 
 
 def test_sync_seat_geometry_updates_stale_res():

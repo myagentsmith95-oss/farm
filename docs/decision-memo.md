@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.98
-**Supersedes:** ADF-DEC-V1.97 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.99
+**Supersedes:** ADF-DEC-V1.98 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -143,6 +143,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C128 | Clean-park tool `tools/park_seat.py` (owner-requested): steps recents / close-all / home runnable separately, `clean` runs all three. Recents fails closed without --touch-comp (C124); close-all enrolled at (247,813) (C127 correction); home is KEY HOME x2. Proven live on dev seat: PARK-OK recents+close-all+home, phone verified Home. Never targets the soak seat unless its serial is named. 766 tests. | §15 | settled |
 | C129 | ADB backend + screencap source (generic module #2, owner-ordered): `adb_transport` (argv lists, fakes in tests), `AdbBackend` (mode ADB; Tap/Swipe/Key/Text mapping, APP_SWITCH=187 which HID refuses, HID charset rulebook reused, Key count loops) + `backend_for_profile` pure fallback rule, `AdbCaptureSource` on-demand screencap PNG->Frame(ADB_SCREENCAP). Contract suite passes for ADB too. Live on dev seat via WiFi ADB: screencap 1080x2220 OK (2.3 MB PNG, slow — ADB seats want low fps/on-demand), `input keyevent HOME` no-op park OK, phone Home, soak SOAKING. 785 tests. | vision, §15, O8 | settled |
 | C130 | Action router (generic module #1): `control/action_router.route_action` — first backend in profile order whose `supports()` accepts the action; APP_SWITCH is the canonical split (HID refuses per D-7, ADB takes 187). Pure function, lease stays with the caller; fakes prove HID-first/ADB-first/fall-through/no-backend. Pairs with `backend_for_profile` (mode-level) from C129: mode picks the seat, router picks per action. 788 tests. | §15 | settled |
+| C131 | Per-seat rig file + console ADB-seat wiring (generic module #4): `registry/seat_config.py` YAML (video/board/adb identity, per-seat RES, touch-comp, display, ordered modes; ADB requires display size) + `app --seats-file/--adb-bin` building UVC or screencap streams and HID and/or ADB backends per seat (single primary today, dual fallback noted). Legacy flags untouched. Proven live: file expressing both HID seats booted both LIVE with both firmwares; production restored to legacy flags after. Next: wire an ADB seat into the console, then seat-3. 795 tests. | §15 | settled |
 
 **Open items carried forward**
 
