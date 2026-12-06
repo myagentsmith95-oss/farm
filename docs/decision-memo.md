@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V2.00
-**Supersedes:** ADF-DEC-V1.99 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V2.01
+**Supersedes:** ADF-DEC-V2.00 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -145,6 +145,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C130 | Action router (generic module #1): `control/action_router.route_action` — first backend in profile order whose `supports()` accepts the action; APP_SWITCH is the canonical split (HID refuses per D-7, ADB takes 187). Pure function, lease stays with the caller; fakes prove HID-first/ADB-first/fall-through/no-backend. Pairs with `backend_for_profile` (mode-level) from C129: mode picks the seat, router picks per action. 788 tests. | §15 | settled |
 | C131 | Per-seat rig file + console ADB-seat wiring (generic module #4): `registry/seat_config.py` YAML (video/board/adb identity, per-seat RES, touch-comp, display, ordered modes; ADB requires display size) + `app --seats-file/--adb-bin` building UVC or screencap streams and HID and/or ADB backends per seat (single primary today, dual fallback noted). Legacy flags untouched. Proven live: file expressing both HID seats booted both LIVE with both firmwares; production restored to legacy flags after. Next: wire an ADB seat into the console, then seat-3. 795 tests. | §15 | settled |
 | C132 | Scenario steps (generic module #3): `control/scenarios.clean_park` (Recents->Close all->Home, enrolled C127/C128 norms, KeyCode.HOME) + `runner/find_tap.find_then_tap` (match, threshold-gated, tap center through router). Layering kept: find_then_tap lives in runner (control siblings may not import vision). Fakes prove order, preference, fall-through, no-tap-below-threshold. The manual vision loop from the fun run is now reusable code. 799 tests. | vision, §15 | settled |
+| C133 | Seat roadmap change (owner decision): seat-2 stays dual (HID primary + WiFi ADB) as the permanent mixed-mode reference — no longer 'turn ADB off after W2'. When the new phone arrives it enrolls as HID-only seat-3; seat-2's hub+ESP32+capture card move to seat-3 and seat-2 flips to ADB-only (`input_modes: [adb]`, screencap source, already supported by app + config). Prerequisites before the flip: re-prove the vision loop through ADB input at least once (matcher -> `input tap` -> verify; so far only HOME no-op via ADB). Soak seat-1 untouched throughout. | §15, O8 | open, W3 |
 
 **Open items carried forward**
 
