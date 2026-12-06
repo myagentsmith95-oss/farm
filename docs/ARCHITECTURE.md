@@ -1,10 +1,10 @@
 # Android Device Farm — Project Documentation
 
 **Version:** 1.2 · December 1, 2026
-**Baselines:** farm repo @ `main` (memo V1.88, 749 tests green) ·
+**Baselines:** farm repo @ `main` (memo V1.89, 749 tests green) ·
 experiments repo `stop-esp32-s3-to-reboot` @ `c29950e` (working hardware proof)
 **Status as of:** 1 December 2026 — fix tasks 1–12 and the first W2 serial slice are
-complete (see the memo change log, C25–C120). The farm baseline is stated by memo version
+complete (see the memo change log, C25–C121). The farm baseline is stated by memo version
 and test count because a git hash goes stale on every merge; the experiments hash anchors
 the hardware facts in §§3–8, which were **not** changed by this status refresh.
 **Status labels used everywhere:** [proven] = runs on real hardware in experiments ·
@@ -488,7 +488,7 @@ Task 13 acceptance on the **no-ADB phone**:
 - [x] HOME via consumer key (both seats); BACK via nav-bar tap (consumer 0x224
   is ignored by this ROM — C94); ENTER/DEL/TEXT verified in a real text field
   (drawer search, English IME — C102, `tap_then_type` focus settle)
-- [x] recents via enrolled nav-bar tap (Recents overview photographed, C101;
+- [x] recents via enrolled nav-bar tap (Recents overview photographed Dec 5 on seat1, C101; NOT reproducing Dec 6 on either seat — under investigation, C121, re-proof open in O8;
   `PATH` swipe-hold opens the drawer on 3-button-nav phones, kept as the
   gesture primitive)
 - [ ] zero resets across a full session; BOOT recovery re-handshakes and re-RESes
