@@ -38,6 +38,8 @@ EXPECTED="
 pyproject.toml .importlinter .gitignore README.md .github/workflows/ci.yml
 docs/decision-memo.md docs/ARCHITECTURE.md docs/HARDWARE_DIAGNOSTICS.md
 protocol/serial_v1.md protocol/serial_vectors.json
+corpus/seed-v1/manifest.json corpus/seed-v1/labels.json
+corpus/seed-v1/images/5C63001367_01-current.jpg corpus/seed-v1/images/5C63001367_02-after-swipe-1.jpg corpus/seed-v1/images/5C63001367_03-after-swipe-2.jpg corpus/seed-v1/images/5C63002523_01-current.jpg corpus/seed-v1/images/5C63002523_02-after-swipe-1.jpg corpus/seed-v1/images/5C63002523_03-after-swipe-2.jpg
 src/farm/__init__.py src/farm/app.py
 src/farm/contracts/__init__.py src/farm/contracts/models.py src/farm/contracts/actions.py
 src/farm/contracts/frame.py src/farm/contracts/errors.py src/farm/contracts/input.py
@@ -51,15 +53,16 @@ src/farm/adapters/__init__.py src/farm/adapters/esp32_serial.py
 src/farm/adapters/udev.py src/farm/adapters/uvc_cv2.py src/farm/adapters/console_frames.py
 src/farm/registry/__init__.py src/farm/registry/profiles.py src/farm/registry/seats.py src/farm/calibration/__init__.py
 src/farm/capture/__init__.py src/farm/capture/settle.py src/farm/control/__init__.py src/farm/control/input_router.py src/farm/runner/__init__.py src/farm/runner/event_log.py
-src/farm/vision/__init__.py src/farm/console/__init__.py src/farm/console/views/__init__.py
+src/farm/vision/__init__.py src/farm/vision/corpus.py src/farm/console/__init__.py src/farm/console/views/__init__.py
 src/farm/console/stream.py src/farm/adapters/http_ws.py src/farm/console/views/templates/index.html src/farm/console/views/templates/seat.html src/farm/console/views/static/app.js src/farm/console/views/static/style.css
 tests/console/__init__.py tests/console/test_stream.py tests/adapters/test_http_ws.py tests/adapters/test_console_frames.py
 tests/__init__.py tests/contracts/__init__.py tests/adapters/__init__.py
 tests/adapters/test_esp32_serial.py
 tests/adapters/test_udev_discovery.py tests/adapters/test_uvc_cv2.py
-tests/tools/__init__.py tests/tools/test_diagnose_topology.py tests/tools/test_capture_evidence.py tests/tools/test_run_golden_vectors.py tests/tools/test_flash_firmware.py tests/tools/test_hid_desc_gate.py tests/tools/test_soak_watcher.py
+tests/tools/__init__.py tests/tools/test_diagnose_topology.py tests/tools/test_capture_evidence.py tests/tools/test_run_golden_vectors.py tests/tools/test_flash_firmware.py tests/tools/test_hid_desc_gate.py tests/tools/test_soak_watcher.py tests/tools/test_seed_corpus.py
 tests/runner/__init__.py tests/runner/test_event_log.py tests/control/__init__.py tests/control/test_input_router.py
 tests/capture/__init__.py tests/capture/test_settle.py
+tests/vision/__init__.py tests/vision/test_corpus.py
 tests/test_contracts_purity.py tests/d6_day5_dual_client_test.py tests/test_no_empty_placeholders.py
 tests/test_contract_suite_imports.py
 tests/properties/test_device_profile.py tests/properties/test_actions.py tests/properties/test_frame.py
@@ -77,7 +80,7 @@ docs/farm-code-review-v1.md docs/farm-code-review-v2.md docs/farm-code-review-v3
 adoption/.gitkeep firmware/esp32_seat/.gitkeep firmware/esp32_seat/hil_touch_updated.ino ops/systemd/.gitkeep probe/.gitkeep protocol/.gitkeep
 scenarios/.gitkeep services/maa_service/.gitkeep tests/hardware/.gitkeep tests/input/.gitkeep
 tests/integration/.gitkeep tests/properties/.gitkeep tests/soak/.gitkeep tests/unit/.gitkeep tools/__init__.py tools/.gitkeep tools/probe_esp32.py tools/probe_capture.py
-tools/diagnose_topology.py tools/capture_evidence.py tools/run_golden_vectors.py tools/flash_firmware.py tools/soak_watcher.py
+tools/diagnose_topology.py tools/capture_evidence.py tools/run_golden_vectors.py tools/flash_firmware.py tools/soak_watcher.py tools/seed_corpus.py
 "
 MISSING=0
 for f in $EXPECTED; do
