@@ -1,10 +1,10 @@
 # Android Device Farm — Project Documentation
 
 **Version:** 1.2 · December 1, 2026
-**Baselines:** farm repo @ `main` (memo V1.82, 722 tests green) ·
+**Baselines:** farm repo @ `main` (memo V1.83, 731 tests green) ·
 experiments repo `stop-esp32-s3-to-reboot` @ `c29950e` (working hardware proof)
 **Status as of:** 1 December 2026 — fix tasks 1–12 and the first W2 serial slice are
-complete (see the memo change log, C25–C113). The farm baseline is stated by memo version
+complete (see the memo change log, C25–C115). The farm baseline is stated by memo version
 and test count because a git hash goes stale on every merge; the experiments hash anchors
 the hardware facts in §§3–8, which were **not** changed by this status refresh.
 **Status labels used everywhere:** [proven] = runs on real hardware in experiments ·
@@ -492,8 +492,10 @@ Task 13 acceptance on the **no-ADB phone**:
   `PATH` swipe-hold opens the drawer on 3-button-nav phones, kept as the
   gesture primitive)
 - [ ] zero resets across a full session; BOOT recovery re-handshakes and re-RESes
-  (soak running since 2026-12-05 20:41 UTC; morning check 2026-12-06: ~10 h,
-  zero BOOT banners, both cards ACTIVE)
+  (soak on seat-1 only since 2026-12-06 — seat-2 is the vision dev seat per
+  C114; baseline 2026-12-05 20:41 UTC, morning check 2026-12-06: ~10 h,
+  zero BOOT banners, both cards ACTIVE; watcher `tools/soak_watcher.py`
+  polls /api/seats, BLACK exempt, C115)
 - [x] watchdog/STOP releases contacts (boot release + silence-with-contacts-down
   release; STOP verified idle both seats; no spurious WDOG after gestures, C108)
 - [x] all golden vectors green on Python and firmware (51/51 on both seats, 6 Dec 2026, touch-fw-3.3)
