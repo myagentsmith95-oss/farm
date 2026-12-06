@@ -53,7 +53,7 @@ src/farm/testing/__init__.py src/farm/testing/clock.py src/farm/testing/input.py
 src/farm/testing/capture.py src/farm/testing/matching.py src/farm/testing/events.py
 src/farm/testing/lease.py src/farm/testing/event_log.py src/farm/testing/maa_stub.py src/farm/testing/sim_device.py
 src/farm/testing/fake_serial.py
-src/farm/adapters/__init__.py src/farm/adapters/esp32_serial.py
+src/farm/adapters/__init__.py src/farm/adapters/esp32_serial.py src/farm/adapters/adb_transport.py src/farm/adapters/adb_backend.py src/farm/adapters/adb_capture.py
 src/farm/adapters/udev.py src/farm/adapters/uvc_cv2.py src/farm/adapters/console_frames.py
 src/farm/registry/__init__.py src/farm/registry/profiles.py src/farm/registry/seats.py src/farm/calibration/__init__.py src/farm/calibration/geometry.py
 src/farm/capture/__init__.py src/farm/capture/settle.py src/farm/control/__init__.py src/farm/control/input_router.py src/farm/runner/__init__.py src/farm/runner/event_log.py
@@ -61,7 +61,7 @@ src/farm/vision/__init__.py src/farm/vision/corpus.py src/farm/vision/match.py s
 src/farm/console/stream.py src/farm/adapters/http_ws.py src/farm/console/views/templates/index.html src/farm/console/views/templates/seat.html src/farm/console/views/static/app.js src/farm/console/views/static/style.css
 tests/console/__init__.py tests/console/test_stream.py tests/adapters/test_http_ws.py tests/adapters/test_console_frames.py
 tests/__init__.py tests/contracts/__init__.py tests/adapters/__init__.py
-tests/adapters/test_esp32_serial.py
+tests/adapters/test_esp32_serial.py tests/adapters/test_adb_backend.py tests/adapters/test_adb_capture.py
 tests/adapters/test_udev_discovery.py tests/adapters/test_uvc_cv2.py
 tests/tools/__init__.py tests/tools/test_diagnose_topology.py tests/tools/test_capture_evidence.py tests/tools/test_run_golden_vectors.py tests/tools/test_flash_firmware.py tests/tools/test_hid_desc_gate.py tests/tools/test_soak_watcher.py tests/tools/test_seed_corpus.py tests/tools/test_record_corpus.py tests/tools/test_park_seat.py
 tests/runner/__init__.py tests/runner/test_event_log.py tests/control/__init__.py tests/control/test_input_router.py
