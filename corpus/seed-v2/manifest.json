@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "name": "seed-v2",
+  "source_run": "live dev-seat session 2026-12-06 (board 5C63002523, console --raw)",
+  "frames": [
+    {
+      "id": "5C63002523_home-full",
+      "file": "images/5C63002523_home-full.jpg",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "6c545b1442e1241a84fb12936d82f6f758217a2b2671c47a1cdf18a886aece2e",
+      "board": "5C63002523",
+      "card_by_path": "pci-0000:0a:00.0-usb-0:1:1.0",
+      "shot": "home-full",
+      "source": "live seat2 2026-12-06, console --raw, RES 494x1080",
+      "area": [
+        713,
+        0,
+        1206,
+        1079
+      ]
+    },
+    {
+      "id": "5C63002523_drawer-full",
+      "file": "images/5C63002523_drawer-full.jpg",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "9396f7f5893661c033943a50b56c9b255ef30f0267f2f76d7386a0853559b22c",
+      "board": "5C63002523",
+      "card_by_path": "pci-0000:0a:00.0-usb-0:1:1.0",
+      "shot": "drawer-full",
+      "source": "live seat2 2026-12-06, console --raw, RES 494x1080",
+      "area": [
+        713,
+        0,
+        1206,
+        1079
+      ]
+    },
+    {
+      "id": "5C63002523_chrome-onboarding",
+      "file": "images/5C63002523_chrome-onboarding.jpg",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "2939410dbbd5d0b78ba103377580525f548f66ffe12795a9d6cb2af7ea6e6360",
+      "board": "5C63002523",
+      "card_by_path": "pci-0000:0a:00.0-usb-0:1:1.0",
+      "shot": "chrome-onboarding",
+      "source": "live seat2 2026-12-06, console --raw, RES 494x1080",
+      "area": [
+        713,
+        0,
+        1206,
+        1079
+      ]
+    }
+  ],
+  "notes": [
+    "Full 1920x1080 frames with the phone rect in area (raw console mode).",
+    "Labels are full-frame normalized (coords full); remap via area for crops.",
+    "Region boxes measured from pixels + eyeballed (source eyeballed-v1).",
+    "Recents was attempted 5x via nav taps (glyph measured at crop x 102-118)",
+    "and never opened: C101's (111,990) is likely seat-1-specific; seat-2",
+    "recents needs its own enrollment. No recents frame in this seed.",
+    "Anomaly: KEY HOME from Chrome onboarding left the drawer (single",
+    "occurrence); second HOME parked Home (diff 0.0). Watch if repeated."
+  ]
+}

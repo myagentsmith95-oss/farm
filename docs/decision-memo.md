@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.87
-**Supersedes:** ADF-DEC-V1.86 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.88
+**Supersedes:** ADF-DEC-V1.87 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -132,6 +132,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C117 | WebP investigated and rejected with numbers: OpenCV webp100 is not bit-exact (no true lossless without Pillow, which is not a dependency); webp90 encode costs 131-523 ms/frame vs JPEG 9-23 ms (10-20x slower, breaks the pump fps budget); on photo-like 1080p webp90 saves nothing over JPEG-90 (1.39 vs 1.44 MB) and PNG explodes to 6.1 MB. Source pixels are already lossy MJPG, so bit-exact archiving preserves card artifacts, not truth. Decision: live path stays JPEG; corpus archival JPEG q95 (PNG for tiny UI crops). | vision | settled |
 | C118 | Geometry map `farm.calibration.geometry` (stdlib-only, 6 tests): one tested home for crop/RES/full-frame conversions — inclusive area bounds, crop<->full both directions, half-up pixel mapping, RES-vs-crop scale + mismatch note. Pinned against producers: full-frame map agrees with the overlay remap, pixel mapping agrees with the serial backend, the C111 6% case (RES 494x1019 vs crop 494x1080) trips the note with 5.6%, seed manifest dims match real JPEG dims. Property test pins round-trip identity. | vision | settled |
 | C119 | Board pairing re-verified by causal tap 6 Dec 2026 (console briefly dropped --serial to free both boards, frames kept flowing): 5C63001367 drives seat1 (diff 37.4 vs 0.00), 5C63002523 drives seat2 (diff 141.95 vs 0.01) — confirms the by-path DEFAULT_MAP (Dec 1), which is unchanged and correct; C66's /dev/videoN labels are stale node numbering, another case for never using videoN as identity (C59). Probe taps opened Weather on both phones (widget hit); parked back Home with KEY HOME — seat2's first HOME raced the app launch (DONE without effect), re-send + screenshot parked it (diff 0.1 vs Home baseline). Zero BOOT, zero NO_SIGNAL throughout: soak exit criterion intact (seat1's screen changed, no reset/signal loss). Console restarted with --serial seat1 only (01367); seat2's board (02523) is free for dev tools; wake is now provably correct for seat1. | §15, O8 | settled |
+| C120 | Full-frame recorder `tools/record_corpus.py` + seed-v2 (console in --raw: full 1920x1080 + area header, both seats). Recorder waits for a post-action fresh frame and saves bytes untouched; injections stay in diagnose (C114 separation). Seed-v2: 3 live dev-seat frames (home-full, drawer-full with nav bar — the truncation fix photographed, chrome-onboarding new state) + full-frame labels (coords full). Loader gains: onboarding state + coords vocabulary. Honest misses: recents attempted 5x via measured nav taps, never opened — C101's (111,990) is likely seat-1-specific, seat-2 recents needs its own enrollment, no recents frame in v2. Anomaly: one KEY HOME from Chrome onboarding left the drawer; second HOME parked (diff 0.0) — retest if Chrome flows become scenarios. 7 new tests. | vision, §15 | settled |
 
 **Open items carried forward**
 
