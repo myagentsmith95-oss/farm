@@ -1,10 +1,10 @@
 # Android Device Farm — Project Documentation
 
 **Version:** 1.2 · December 1, 2026
-**Baselines:** farm repo @ `main` (memo V1.91, 749 tests green) ·
+**Baselines:** farm repo @ `main` (memo V1.92, 749 tests green) ·
 experiments repo `stop-esp32-s3-to-reboot` @ `c29950e` (working hardware proof)
 **Status as of:** 1 December 2026 — fix tasks 1–12 and the first W2 serial slice are
-complete (see the memo change log, C25–C123). The farm baseline is stated by memo version
+complete (see the memo change log, C25–C124). The farm baseline is stated by memo version
 and test count because a git hash goes stale on every merge; the experiments hash anchors
 the hardware facts in §§3–8, which were **not** changed by this status refresh.
 **Status labels used everywhere:** [proven] = runs on real hardware in experiments ·
@@ -102,7 +102,16 @@ Confirmed decisions:
 ### 3.3 ADB
 
 - The phone's USB-C port is occupied by the hub. **Wired ADB is impossible on a standard
-  seat.** Dual-mode seats use **ADB over Wi-Fi** (pair once) as the fallback path.
+  seat while the hub is attached.** Dual-mode seats use **ADB over Wi-Fi** (pair once) as the fallback path.
+  Owner-authorized dev exception (C124): seat-2 keeps WiFi ADB (`adb tcpip 5555`, `192.168.0.155:5555`, SM-G965F Android 10)
+  as a diagnostic aid until W2 done; seat-1 stays no-ADB. One temporary USB recable was needed to enable tcpip; hub/HID/HDMI
+  restored after, WiFi ADB persists. Diagnostic-only: `getevent`, `dumpsys input/display` — never input injection via ADB.
+- USB HID is always `IsExternal=true` (bus type); it binds to the HDMI viewport (`port=1`, `SurfaceLeft 1563`,
+  `XTranslate -1563`, `XScale 0.128448`), so raw 0..32767 maps to -1563..2645 and only raw 12168..20577 lands on the
+  1080-wide display (crop x 183..310 — the observed alive band). Cannot force internal without root IDC
+  (`device.internal=1`). Fix is host-side offset compensation (e.g. compensated `(199,1040)` opens Recents, C124).
+  Y offset is 0, unaffected. Capture `/dev/videoN` numbers shift on USB reset (observed video2->video3, video4->video6);
+  always resolve by by-id/by-path, never hardcode videoN (C66).
 - No-ADB phones: HID only. This is the R1 acceptance case.
 - ADB-only seats: phone cabled to the host directly; no hub, no board.
 
