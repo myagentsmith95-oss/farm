@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.81
-**Supersedes:** ADF-DEC-V1.80 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.82
+**Supersedes:** ADF-DEC-V1.81 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -125,6 +125,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C110 | Review v6 L-item sweep: error-first health checks with a 25 s budget; failed wake attempts respect the full cooldown; `--demo` validated positive with duplicate-seat rejection; evidence `keep<1` clamps instead of deleting the run; `GET /frame` sends no-store + validates content-type/payload; seat list exposes `last_error`; Jinja autoescape on with text-node HUD; tool serial opens use the no-reset path with handshake+RES; uvicorn pinned; golden-vector docs updated to 51. Deferred: OLED latch already covers L4-class blindness; LICENSE stays absent (owner); `String` buffer kept (overflow guard suffices at 96 chars). | ch. 4A/5/8, review v6 | settled |
 | C111 | Auto-sync gated behind `--resync` (default off): syncing RES to the measured crop at every startup silently invalidated the calibrated 494x1019 tap vectors (6% vertical shift — caught live when nav taps stopped landing). Calibrated coordinates win until per-seat RES has its own config; `--resync` remains for future different-sized seats. | ch. 5, review v6 | settled |
 | C112 | Focus settle before typing: `tools/diagnose_topology.tap_then_type` taps to focus, waits 500 ms for the keyboard to raise, then sends TEXT. Verified live: full "maps" string lands with results listed. Caller-side fix; neither firmware nor backend changed. | ch. 8 | settled |
+| C113 | W2 exit review: every §15 item now carries photographed proof except the soak (tap lands, HOME, nav-BACK, focus-then-activate ENTER, DEL, TEXT, drawer recents via nav tap, 51/51 vectors on touch-fw-3.3, watchdog/STOP verified idle with no spurious release). Soak watch runs from the 2026-12-05 20:41 UTC diagnose baseline (RESULT OK, zero BOOTs, ACTIVE/ACTIVE); morning check 2026-12-06 clean after ~10 h (~670k frames, no errors, both phones at Home). Rule: 7-day window; any BOOT banner or NO_SIGNAL stretch fails it, and the exit unlocks W3. | §15, O8 | settled |
 
 **Open items carried forward**
 
@@ -137,7 +138,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | O5 | Share of ADB-only seats among the fifty, and whether they ever also get an ESP32 and capture card as a fallback. | open |
 | O6 | Firmware/protocol versions at handshake are now reported by `VERSION` (C64); ADB screencap (C9) stays proposed until W3. Seat resolution and the profile store landed with C20. | open (ADB part only, W3) |
 | O7 | The dual-client test uses synthetic labelled frames; replace with recorded footage from target phones before the W5 probe (R9). | open, before W5 |
-| O8 | Task 13: heartbeat/STOP/dedup, PATH and the architecture §15 no-ADB acceptance checklist. Done: golden vectors (40/40 on both boards), flashing toolchain + N-board flash tool, version/reset-reason banner, composite KEY/TEXT + counted DEL firmware (C62–C65, C68, C71–C72). Physically verified on both phones: taps land, `KEY HOME` returns home, `TEXT hello world` types visibly, `KEY DEL 6` deletes visibly. Remaining: zero-reset soak (recents via nav-bar tap proven C101; BACK settled C94; ENTER proven C102). Owner TBD, W2. | open, W2 |
+| O8 | Task 13: heartbeat/STOP/dedup, PATH and the architecture §15 no-ADB acceptance checklist. Done: golden vectors (51/51 on both boards, touch-fw-3.3), flashing toolchain + N-board flash tool, version/reset-reason banner, composite KEY/TEXT + counted DEL firmware, per-seat RES sync (gated), no-reset/RES tool discipline, focus-settle typing. Physically verified on both phones: taps land, `KEY HOME` returns home, `TEXT` types visibly, `KEY DEL` deletes, `KEY ENTER` focuses then activates (C102), nav-BACK works (0x224 ignored, C94), recents via nav tap (C101). Remaining: zero-reset soak only — watch runs from the 2026-12-05 20:41 UTC baseline (RESULT OK, zero BOOTs), 7-day window, morning check 2026-12-06 clean. Exit unlocks W3. Owner TBD, W2. | open, W2 |
 | O9 | No LICENSE file is committed by owner decision (22 November 2026). The farm and experiments repositories remain unlicensed until a choice is made; this is a known gap, not an oversight. | open, owner: user |
 | O10 | N5: document that `Frame.captured_ns` is host arrival time; measure content-to-input latency for ADB screencap (ties O4/R10). | open, W3 |
 | O11 | N6: lease-proxy locality note on the `LeaseManager` seam and a `worker_ipc.md` spec under C7 before the runner. | open, W4 |
