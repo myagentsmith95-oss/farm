@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V1.89
-**Supersedes:** ADF-DEC-V1.88 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V1.90
+**Supersedes:** ADF-DEC-V1.89 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -146,7 +146,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | O5 | Share of ADB-only seats among the fifty, and whether they ever also get an ESP32 and capture card as a fallback. | open |
 | O6 | Firmware/protocol versions at handshake are now reported by `VERSION` (C64); ADB screencap (C9) stays proposed until W3. Seat resolution and the profile store landed with C20. | open (ADB part only, W3) |
 | O7 | The dual-client test uses synthetic labelled frames; seed-v1 (C116) replaces the placeholder with 6 photographed frames + human states (regions eyeballed, provisional) — full recorded-footage corpus still due before the W5 probe (R9). | open, before W5 |
-| O8 | Task 13: heartbeat/STOP/dedup, PATH and the architecture §15 no-ADB acceptance checklist. Done: golden vectors (51/51 on both boards, touch-fw-3.3), flashing toolchain + N-board flash tool, version/reset-reason banner, composite KEY/TEXT + counted DEL firmware, per-seat RES sync (gated), no-reset/RES tool discipline, focus-settle typing, soak watcher (C115). Physically verified on both phones: taps land, `KEY HOME` returns home, `TEXT` types visibly, `KEY DEL` deletes, `KEY ENTER` focuses then activates (C102), nav-BACK works (0x224 ignored, C94), recents via nav tap (C101). Remaining: zero-reset soak on seat-1 only (seat-2 is dev per C114) + recents macro re-proof (C101 not reproducing, C121) — watch runs from the 2026-12-05 20:41 UTC baseline (RESULT OK, zero BOOTs), 7-day window, watcher polls /api/seats with BLACK exempt. Exit unlocks W3. Owner TBD, W2. | open, W2 |
+| O8 | Task 13: heartbeat/STOP/dedup, PATH and the architecture §15 no-ADB acceptance checklist. Done: golden vectors (51/51 on both boards, touch-fw-3.3), flashing toolchain + N-board flash tool, version/reset-reason banner, composite KEY/TEXT + counted DEL firmware, per-seat RES sync (gated), no-reset/RES tool discipline, focus-settle typing, soak watcher (C115). Physically verified on both phones: taps land, `KEY HOME` returns home, `TEXT` types visibly, `KEY DEL` deletes, `KEY ENTER` focuses then activates (C102), nav-BACK works (0x224 ignored, C94), recents via nav tap (C101). Remaining: zero-reset soak on seat-1 only (seat-2 is dev per C114) + recents macro re-proof (C101 not reproducing, C121-C122; single (60,1040) success unreplicated) — watch runs from the 2026-12-05 20:41 UTC baseline (RESULT OK, zero BOOTs), 7-day window, watcher polls /api/seats with BLACK exempt. Exit unlocks W3. Owner TBD, W2. | open, W2 |
 | O9 | No LICENSE file is committed by owner decision (22 November 2026). The farm and experiments repositories remain unlicensed until a choice is made; this is a known gap, not an oversight. | open, owner: user |
 | O10 | N5: document that `Frame.captured_ns` is host arrival time; measure content-to-input latency for ADB screencap (ties O4/R10). | open, W3 |
 | O11 | N6: lease-proxy locality note on the `LeaseManager` seam and a `worker_ipc.md` spec under C7 before the runner. | open, W4 |
