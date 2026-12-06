@@ -51,7 +51,7 @@ src/farm/testing/lease.py src/farm/testing/event_log.py src/farm/testing/maa_stu
 src/farm/testing/fake_serial.py
 src/farm/adapters/__init__.py src/farm/adapters/esp32_serial.py
 src/farm/adapters/udev.py src/farm/adapters/uvc_cv2.py src/farm/adapters/console_frames.py
-src/farm/registry/__init__.py src/farm/registry/profiles.py src/farm/registry/seats.py src/farm/calibration/__init__.py
+src/farm/registry/__init__.py src/farm/registry/profiles.py src/farm/registry/seats.py src/farm/calibration/__init__.py src/farm/calibration/geometry.py
 src/farm/capture/__init__.py src/farm/capture/settle.py src/farm/control/__init__.py src/farm/control/input_router.py src/farm/runner/__init__.py src/farm/runner/event_log.py
 src/farm/vision/__init__.py src/farm/vision/corpus.py src/farm/console/__init__.py src/farm/console/views/__init__.py
 src/farm/console/stream.py src/farm/adapters/http_ws.py src/farm/console/views/templates/index.html src/farm/console/views/templates/seat.html src/farm/console/views/static/app.js src/farm/console/views/static/style.css
@@ -62,6 +62,7 @@ tests/adapters/test_udev_discovery.py tests/adapters/test_uvc_cv2.py
 tests/tools/__init__.py tests/tools/test_diagnose_topology.py tests/tools/test_capture_evidence.py tests/tools/test_run_golden_vectors.py tests/tools/test_flash_firmware.py tests/tools/test_hid_desc_gate.py tests/tools/test_soak_watcher.py tests/tools/test_seed_corpus.py
 tests/runner/__init__.py tests/runner/test_event_log.py tests/control/__init__.py tests/control/test_input_router.py
 tests/capture/__init__.py tests/capture/test_settle.py
+tests/calibration/__init__.py tests/calibration/test_geometry.py
 tests/vision/__init__.py tests/vision/test_corpus.py
 tests/test_contracts_purity.py tests/d6_day5_dual_client_test.py tests/test_no_empty_placeholders.py
 tests/test_contract_suite_imports.py
