@@ -13,7 +13,15 @@ from collections.abc import Sequence
 from typing import Any
 
 from farm.adapters.adb_transport import AdbTransport, SubprocessAdbTransport
-from farm.contracts.actions import TEXT_CHARSET, TEXT_MAX_CHARS, Key, Swipe, Tap, Text
+from farm.contracts.actions import (
+    TEXT_CHARSET,
+    TEXT_MAX_CHARS,
+    Key,
+    Pinch,
+    Swipe,
+    Tap,
+    Text,
+)
 from farm.contracts.errors import InputError, UnsupportedAction
 from farm.contracts.models import InputMode
 
@@ -68,6 +76,8 @@ class AdbBackend:
                 )
 
     def _argvs(self, action: object) -> list[list[str]]:
+        if isinstance(action, Pinch):
+            raise UnsupportedAction("ADB has no multi-touch verb; use the HID backend")
         if isinstance(action, Tap):
             x = _to_px(action.x, self.display_w)
             y = _to_px(action.y, self.display_h)
@@ -75,16 +85,18 @@ class AdbBackend:
         if isinstance(action, Swipe):
             if not 16 <= action.duration_ms <= 10000:
                 raise ValueError("swipe duration must be 16..10000 ms")
-            return [[
-                "shell",
-                "input",
-                "swipe",
-                str(_to_px(action.x1, self.display_w)),
-                str(_to_px(action.y1, self.display_h)),
-                str(_to_px(action.x2, self.display_w)),
-                str(_to_px(action.y2, self.display_h)),
-                str(action.duration_ms),
-            ]]
+            return [
+                [
+                    "shell",
+                    "input",
+                    "swipe",
+                    str(_to_px(action.x1, self.display_w)),
+                    str(_to_px(action.y1, self.display_h)),
+                    str(_to_px(action.x2, self.display_w)),
+                    str(_to_px(action.y2, self.display_h)),
+                    str(action.duration_ms),
+                ]
+            ]
         if isinstance(action, Key):
             code = _KEYEVENT.get(str(action.code))
             if code is None:

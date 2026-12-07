@@ -1,10 +1,11 @@
 """Action invariants: coordinates are normalized (0 to 1), kinds are tagged."""
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import TypeAdapter, ValidationError
 
-from farm.contracts.actions import Action, Key, Swipe, Tap, Text
+from farm.contracts.actions import Action, Key, Pinch, Swipe, Tap, Text
 
 inside = st.floats(min_value=0.0, max_value=1.0)
 outside = st.one_of(
@@ -104,6 +105,7 @@ def test_actions_are_immutable():
     [
         Tap(x=0.25, y=0.75),
         Swipe(x1=0.1, y1=0.2, x2=0.8, y2=0.9, duration_ms=250),
+        Pinch(x=0.5, y=0.5, spread=0.1, duration_ms=600),
         Key(code="HOME"),
         Text(value="hello"),
     ],
@@ -119,7 +121,7 @@ def test_union_picks_the_class_from_kind():
 
 def test_union_rejects_unknown_kind():
     with pytest.raises(ValidationError):
-        adapter.validate_python({"kind": "pinch", "x": 0.5, "y": 0.5})
+        adapter.validate_python({"kind": "zoom", "x": 0.5, "y": 0.5})
 
 
 def test_kind_cannot_be_overridden_to_another_kind():

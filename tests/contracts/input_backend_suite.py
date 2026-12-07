@@ -5,9 +5,10 @@ implement make_backend(). Real adapters (ESP32 HID, ADB) must pass this too.
 Rules: a closed backend raises InputError for every action; an action the
 backend does not support raises UnsupportedAction; close() is idempotent.
 """
+
 import pytest
 
-from farm.contracts.actions import Key, Swipe, Tap, Text
+from farm.contracts.actions import Key, Pinch, Swipe, Tap, Text
 from farm.contracts.errors import InputError, UnsupportedAction
 from farm.contracts.input import InputBackend
 from farm.contracts.models import InputMode
@@ -15,6 +16,7 @@ from farm.contracts.models import InputMode
 SAMPLE_ACTIONS = [
     Tap(x=0.5, y=0.5),
     Swipe(x1=0.1, y1=0.2, x2=0.8, y2=0.9, duration_ms=250),
+    Pinch(x=0.5, y=0.5, spread=0.1, duration_ms=600),
     Key(code="HOME"),
     Text(value="hello"),
 ]

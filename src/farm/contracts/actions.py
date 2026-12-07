@@ -4,6 +4,7 @@
 InputBackend converts to its own units. An action carries no device id: the
 target is the per-device backend it is handed to.
 """
+
 from enum import StrEnum
 from typing import Annotated, Literal
 
@@ -28,6 +29,22 @@ class Swipe(_Action):
     y1: Coord
     x2: Coord
     y2: Coord
+    duration_ms: Annotated[int, Field(gt=0)]
+
+
+class Pinch(_Action):
+    """Two-finger spread for pinch-zoom (HID only: `input` has no multi-touch verb).
+
+    Center in normalized coords, `spread` as a fraction of the RES width
+    (each finger travels `spread` from the center), duration in ms.
+    Needs firmware with the PINCH command (touch-fw-3.4+); older firmware
+    answers ERR and the backend surfaces InputError — fail-closed, no silent no-op.
+    """
+
+    kind: Literal["pinch"] = "pinch"
+    x: Coord
+    y: Coord
+    spread: Annotated[float, Field(gt=0, le=1)]
     duration_ms: Annotated[int, Field(gt=0)]
 
 
@@ -84,4 +101,4 @@ class Text(_Action):
     value: Annotated[str, Field(min_length=1)]
 
 
-Action = Annotated[Tap | Swipe | Key | Text, Field(discriminator="kind")]
+Action = Annotated[Tap | Swipe | Pinch | Key | Text, Field(discriminator="kind")]
