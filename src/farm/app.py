@@ -34,6 +34,7 @@ from farm.console.stream import SeatStream
 from farm.console.wake import WakeOnDark
 from farm.contracts.actions import Action, Swipe, Tap
 from farm.contracts.errors import FarmError
+from farm.contracts.event_log import Event
 from farm.contracts.frame import Frame, FrameSource
 from farm.contracts.models import InputMode
 from farm.control.input_router import ActionObserver
@@ -247,7 +248,14 @@ def report_versions(backends: Mapping[str, Any]) -> list[str]:
 
 def build_rig(args: argparse.Namespace) -> Rig:
     """Wire seats, observers and the demo loop. Raises on bad config."""
-    rig = Rig()
+    log_path = getattr(args, "event_log", None)
+    if log_path:
+        sink, close_sink = _file_sink(log_path)
+    else:
+        sink, close_sink = None, None
+    rig = Rig(log=InMemoryEventLog(max_events=10_000, sink=sink))
+    if close_sink is not None:
+        rig._teardown.append(close_sink)
     try:
         if getattr(args, "seats_file", None):
             observed, wakers = _build_rig_from_configs(rig, args)
@@ -421,6 +429,24 @@ def _build_rig_from_configs(
     return observed, wakers
 
 
+def _file_sink(path: str) -> tuple[Callable[[Event], None], Callable[[], None]]:
+    """Append-only JSONL sink for the live log; safe to share across threads."""
+    lock = threading.Lock()
+    handle = open(path, "a", encoding="utf-8")
+
+    def sink(event: Event) -> None:
+        line = event.model_dump_json() + "\n"
+        with lock:
+            handle.write(line)
+            handle.flush()
+
+    def close() -> None:
+        with lock:
+            handle.close()
+
+    return sink, close
+
+
 def _maybe_start_demo(
     rig: Rig, observed: Sequence[tuple[ActionObserver, float]]
 ) -> None:
@@ -560,6 +586,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--adb-bin", default="adb", help="ADB binary for seats-file ADB seats"
+    )
+    parser.add_argument(
+        "--event-log",
+        default=None,
+        metavar="PATH",
+        help="append every log event as JSONL (traceable track on disk)",
     )
     parser.add_argument(
         "--sim", action="store_true", help="one synthetic seat, no hardware"
