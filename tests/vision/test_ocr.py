@@ -81,3 +81,20 @@ def test_roboto_ip_page_reads_own_address():
     result = read_dotted_quad(line, GlyphTemplates(glyphs), threshold=0.7)
     assert result.text == "84.52.6.7"
     assert result.score >= 0.9
+
+
+def test_roboto_big_glyphs_read_pinched_address():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent / "fixtures" / "roboto_big"
+    line = cv2.imread(str(root / "line.png"), cv2.IMREAD_GRAYSCALE)
+    assert line is not None
+    names = {"4": "g_4", "5": "g_5", "2": "g_2", "6": "g_6", "7": "g_7", ".": "g_dot"}
+    glyphs = {}
+    for char, stem in names.items():
+        g = cv2.imread(str(root / f"{stem}.png"), cv2.IMREAD_GRAYSCALE)
+        assert g is not None, stem
+        glyphs[char] = g
+    result = read_dotted_quad(line, GlyphTemplates(glyphs), threshold=0.7)
+    assert result.text == "4.52.6.7"
+    assert result.score >= 0.9
