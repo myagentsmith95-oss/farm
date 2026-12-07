@@ -1,10 +1,10 @@
 # Android Device Farm — Project Documentation
 
 **Version:** 1.2 · December 1, 2026
-**Baselines:** farm repo @ `main` (memo V2.05, 813 tests green) ·
+**Baselines:** farm repo @ `main` (memo V2.06, 813 tests green) ·
 experiments repo `stop-esp32-s3-to-reboot` @ `c29950e` (working hardware proof)
 **Status as of:** 1 December 2026 — fix tasks 1–12 and the first W2 serial slice are
-complete (see the memo change log, C25–C137). The farm baseline is stated by memo version
+complete (see the memo change log, C25–C138). The farm baseline is stated by memo version
 and test count because a git hash goes stale on every merge; the experiments hash anchors
 the hardware facts in §§3–8, which were **not** changed by this status refresh.
 **Status labels used everywhere:** [proven] = runs on real hardware in experiments ·
@@ -143,6 +143,10 @@ X/Y. The working descriptor:
 - **Logical range 0–32767 per axis.**
 - Android classifies it as a direct touch screen and **auto-scales** to display pixels:
   `displayX = (x − minX) · displayWidth / (maxX − minX + 1)`. No root, no `.idc`, no drivers.
+  *(Incomplete for external viewports as survived on this rig until Dec 2026 — memo C124:
+  the HDMI viewport adds `XTranslate`/`XScale`, so cooked `X = raw · XScale + XTranslate`
+  with `minX = -1563` here. The farm inverts the full map in `geometry.py`; the formula
+  above holds only when the viewport offset is zero.)*
 
 ### 4.2 What it is NOT
 
