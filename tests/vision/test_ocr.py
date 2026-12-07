@@ -1,0 +1,54 @@
+"""Digit-line reader: guards, garbage refusal, self-rendered dotted quad."""
+
+import cv2
+import numpy as np
+import pytest
+
+from farm.vision.ocr import GlyphTemplates, read_dotted_quad
+
+SCALE, THICK = 2.0, 3
+
+
+def _render(text):
+    (w, h), baseline = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, SCALE, THICK)
+    img = np.zeros((h + baseline + 20, w + 20), dtype=np.uint8)
+    cv2.putText(
+        img,
+        text,
+        (10, h + 10),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        SCALE,
+        255,
+        THICK,
+        cv2.LINE_AA,
+    )
+    return img
+
+
+def _glyph(char):
+    img = _render(char)
+    cols = np.where(img.max(axis=0) > 0)[0]
+    rows = np.where(img.max(axis=1) > 0)[0]
+    return img[rows.min() : rows.max() + 1, cols.min() : cols.max() + 1]
+
+
+def test_charset_and_empty_guards():
+    with pytest.raises(ValueError, match="outside"):
+        GlyphTemplates({"a": np.zeros((4, 4), dtype=np.uint8)})
+    with pytest.raises(ValueError, match="at least one"):
+        GlyphTemplates({})
+
+
+def test_reads_self_rendered_quad():
+    line = "84.52.6.7"
+    templates = GlyphTemplates({c: _glyph(c) for c in sorted(set(line))})
+    result = read_dotted_quad(_render(line), templates, threshold=0.7)
+    assert result.text == line
+    assert result.score >= 0.7
+
+
+def test_rejects_garbage_region():
+    templates = GlyphTemplates({c: _glyph(c) for c in "01845276."})
+    garbage = np.random.default_rng(7).integers(0, 255, (60, 200), dtype=np.uint8)
+    with pytest.raises(ValueError, match="no clean dotted quad"):
+        read_dotted_quad(garbage, templates, threshold=0.99)

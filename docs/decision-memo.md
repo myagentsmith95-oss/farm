@@ -1,7 +1,7 @@
 # Android Device Farm: Final Decision Summary & Implementation Plan
 
-**Document:** DOC ADF-DEC-V2.04
-**Supersedes:** ADF-DEC-V2.03 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
+**Document:** DOC ADF-DEC-V2.05
+**Supersedes:** ADF-DEC-V2.04 (V1.0 is the Z.ai Engineering PDF snapshot, November 2026)
 **Revision date:** December 4, 2026
 **Status:** living baseline. Every change is a git commit with a reason.
 
@@ -149,6 +149,7 @@ Status tags used throughout: **[settled]** means decided and reflected in the re
 | C134 | Hybrid recognition (owner correction): templates stay primary (universal pixel path for HID seats; stable chrome covers the bulk) and uiautomator is ground truth on the ADB seat. `vision/eval.score_case/summarize` gates templates (present-hit/ absent-no-false-enroll; chrome cross 1.0, close_all 1.0 vs 0.51). `tools/uiautomator_check.py` (read-only dump via file+cat, Android 10 writes files not stdout) prints node bounds in display px for label tuning — proven live (Phone [38,1854][285,2094]). Coordinate spaces differ by source (screencap 1080x2220 vs HDMI full frame) — convert via area/display size, never compare raw. 804 tests. | vision | settled |
 | C135 | Device identity (owner-ordered, first): `registry/device_identity` — read-only ADB probe (model/phone serial/release + android_id) joined with the HID board serial; joins accounts and EventLog lines via `device_id`. No credentials or tokens in the record, ever. Live on seat-2: SM-G965F/10 linked to 5C63002523 (serials redacted here). Second: account check workaround — `dumpsys account` on seat-2 shows authenticator services only (com.google present as a type) and zero actual accounts, so no farm Google account exists yet; creation waits until the Reddit install genuinely needs it, on-device skip-number path. 807 tests. | registry | settled (identity) / open (account) |
 | C136 | IP-linked identity (owner-ordered): `DeviceIdentity.ip` (last-seen WiFi from `ip -o addr show wlan0`) + `registry/device_store` JSON keyed by phone serial (handsets unique, seats movable) + `tools/device_identity.py` probe-and-store. Log reads join EventLog `device_id` (seat) -> serial -> IP, so account-registration IP is answerable without re-touching phones. Live seat-2 stored under its serial (model/release/IP verified, values redacted here); `var/` stays local-only. 810 tests. | registry | settled |
+| C137 | Template-first OCR for dotted quads (constrained `0-9.`): `vision/ocr` enrolls one glyph template per char and tiles non-overlapping hits left-to-right; multi-detection per glyph (repeated dots), tight bboxes, fail-closed on ambiguity. Red->green caught two real bugs (single-best misses repeats; test canvas clipped the final glyph). Real-device fonts need enrolled crops (eyeballed-v1 convention) — synthetic Hershey proves mechanics only. Next: enroll Roboto glyphs from a live IP page and close the HID IP-read loop. 813 tests. | vision | settled (mechanics) / open (device glyphs) |
 
 **Open items carried forward**
 
