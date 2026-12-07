@@ -13,6 +13,9 @@
 //   PATH <x1> <y1> <x2> <y2> <ms> <hold_ms> -> DONE | ERR <reason>
 //                                               swipe, hold the end point, lift
 //                                               (ms 16..10000, hold 0..5000)
+//   PINCH <x> <y> <spread> <ms>       -> DONE | ERR <reason>     (experiment)
+//                                               two fingers part horizontally
+//                                               (spread 10..1000, ms 16..10000)
 //   HB                                -> OK      heartbeat; resets the watchdog
 //   STOP                              -> DONE    release every contact now
 //                                               (no-op when idle; counted repeats
@@ -31,7 +34,7 @@
 #include <string.h>
 #include <stdio.h>
 
-#define FW_NAME     "touch-fw-3.3"
+#define FW_NAME     "touch-fw-3.4-pinch"
 #define PROTO_NAME  "serial_v1"
 #define MAX_FINGERS 2
 // NOTE: report ID 1 belongs to the standard USBHIDKeyboard device. This
@@ -188,7 +191,7 @@ bool sendReport(int tries = 5) {
 // The watchdog can only trust the tip bits: contact_count is derived here,
 // never stored, so an idle board always reports zero contacts.
 void setContactCountFromTips() {
-  report.contact_count = (report.f[0].tip || report.f[1].tip) ? 1 : 0;
+  report.contact_count = (report.f[0].tip ? 1 : 0) + (report.f[1].tip ? 1 : 0);
 }
 
 // True while a finger is really down.
@@ -288,6 +291,28 @@ bool swipeHold(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, int ms, int h
     delay(12);
   }
   // Lift at the last position; only an unconfirmed lift arms the watchdog.
+  if (!liftWithRetry(25)) { ok = false; liftUnconfirmed = true; }
+  return ok;
+}
+
+// Pinch-zoom out: two fingers start together at the center and move apart
+// horizontally by <spread> each side over <ms>, then lift together.
+// The lift-off is always attempted (hard) so no finger is ever left down.
+bool pinch(const char* name, uint16_t x, uint16_t y, uint16_t spread, int ms) {
+  Serial0.printf("# %s x=%u y=%u spread=%u\n", name, x, y, spread);
+  int steps = ms / 8;
+  if (steps < 1) steps = 1;
+  memset(&report, 0, sizeof(report));
+  bool ok = true;
+  for (int i = 0; i <= steps; i++) {
+    int32_t d = (int32_t)spread * i / steps;
+    // Finger IDs stay constant through the gesture (slot+1), or the host
+    // sees two taps instead of one pinch.
+    setFinger(0, true, x - d, y);
+    setFinger(1, true, x + d, y);
+    if (!sendReport()) { ok = false; break; }
+  }
+  // Lift at the last positions; only an unconfirmed lift arms the watchdog.
   if (!liftWithRetry(25)) { ok = false; liftUnconfirmed = true; }
   return ok;
 }
@@ -458,6 +483,22 @@ void processCommand(const char* c) {
       return;
     }
     bool ok = swipeHold(mapX(x1), mapY(y1), mapX(x2), mapY(y2), ms, holdMs);
+    Serial0.println(ok ? "DONE" : "ERR usb send failed");
+    return;
+  }
+
+  int spread;
+  if (sscanf(c, "PINCH %d %d %d %d %n", &x1, &y1, &spread, &ms, &end) == 4 && c[end] == '\0') {
+    if (!inRange(x1, y1) || spread < 10 || spread > 1000 || ms < 16 || ms > 10000) {
+      Serial0.println("ERR out of range");
+      return;
+    }
+    // Endpoints must stay on screen too, or a finger walks off the digitizer.
+    if (!inRange(x1 - spread, y1) || !inRange(x1 + spread, y1)) {
+      Serial0.println("ERR out of range");
+      return;
+    }
+    bool ok = pinch("LAPTOP PINCH", mapX(x1), mapY(y1), mapX(spread), ms);
     Serial0.println(ok ? "DONE" : "ERR usb send failed");
     return;
   }
