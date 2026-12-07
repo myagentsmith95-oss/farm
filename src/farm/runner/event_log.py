@@ -5,6 +5,7 @@ concurrently; sequence numbers stay gapless and unique. Retention is
 optionally bounded (oldest events drop first); `since` with a trimmed-away
 sequence returns the retained suffix instead of failing.
 """
+
 import copy
 import threading
 import time
@@ -20,7 +21,19 @@ class InMemoryEventLog:
         self,
         clock_ns: Callable[[], int] = time.monotonic_ns,
         max_events: int | None = None,
+        sink: Callable[[Event], None] | None = None,
     ) -> None:
+        """`sink` receives every appended event (e.g. a JSONL file writer).
+
+        Called after the event is recorded so a slow sink never blocks
+        readers; a raising sink propagates to the writer (fail loudly,
+        never silently drop history).
+        """
+        if max_events is not None and max_events < 1:
+            raise ValueError(f"max_events must be positive, got {max_events}")
+        self._clock_ns = clock_ns
+        self._max_events = max_events
+        self._sink = sink
         if max_events is not None and max_events < 1:
             raise ValueError(f"max_events must be positive, got {max_events}")
         self._clock_ns = clock_ns
@@ -55,7 +68,10 @@ class InMemoryEventLog:
                     del self._events[:overflow]
                     self._first_seq += overflow
             self._last_ts = ts_ns
-            return event
+            sink = self._sink
+        if sink is not None:
+            sink(event)
+        return event
 
     def latest_seq(self) -> int:
         """Highest assigned sequence number (0 when empty): the viewer tail."""

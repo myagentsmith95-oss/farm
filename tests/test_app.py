@@ -30,6 +30,7 @@ def make_args(**overrides):
         touch_comp=[],
         seats_file=None,
         adb_bin="adb",
+        event_log=None,
     )
     base.update(overrides)
     return argparse.Namespace(**base)
