@@ -67,7 +67,7 @@ tests/tools/__init__.py tests/tools/test_diagnose_topology.py tests/tools/test_c
 tests/runner/__init__.py tests/runner/test_event_log.py tests/runner/test_find_tap.py tests/control/__init__.py tests/control/test_input_router.py tests/control/test_action_router.py tests/control/test_scenarios.py
 tests/capture/__init__.py tests/capture/test_settle.py
 tests/calibration/__init__.py tests/calibration/test_geometry.py
-tests/vision/__init__.py tests/vision/test_corpus.py tests/vision/test_seed_v2.py tests/vision/test_seed_v3.py tests/vision/test_match.py tests/vision/test_eval.py tests/vision/test_ocr.py
+tests/vision/__init__.py tests/vision/test_corpus.py tests/vision/test_seed_v2.py tests/vision/test_seed_v3.py tests/vision/test_match.py tests/vision/test_eval.py tests/vision/test_ocr.py tests/vision/fixtures/roboto_ip/line.png tests/vision/fixtures/roboto_ip/g_8.png tests/vision/fixtures/roboto_ip/g_4.png tests/vision/fixtures/roboto_ip/g_5.png tests/vision/fixtures/roboto_ip/g_2.png tests/vision/fixtures/roboto_ip/g_6.png tests/vision/fixtures/roboto_ip/g_7.png tests/vision/fixtures/roboto_ip/g_dot.png
 tests/test_contracts_purity.py tests/d6_day5_dual_client_test.py tests/test_no_empty_placeholders.py
 tests/test_contract_suite_imports.py
 tests/properties/test_device_profile.py tests/properties/test_actions.py tests/properties/test_frame.py

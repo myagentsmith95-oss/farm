@@ -74,9 +74,10 @@ def read_dotted_quad(
             continue
         for score, x in _find_all(region_gray, templ, threshold):
             hits.append((score, x, int(templ.shape[1]), char))
-    ordered = sorted(hits, key=lambda h: (h[1], -h[0]))
+    # Score-first non-max suppression: the best match claims its span, so a
+    # weak impostor can never block the true glyph at the same spot.
     kept: list[tuple[float, int, int, str]] = []
-    for hit in ordered:
+    for hit in sorted(hits, key=lambda h: -h[0]):
         _, x, w, _ = hit
         if all(x >= kx + kw or x + w <= kx for _, kx, kw, _ in kept):
             kept.append(hit)
