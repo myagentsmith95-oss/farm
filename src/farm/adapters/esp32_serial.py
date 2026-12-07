@@ -4,13 +4,22 @@ The real transport is pyserial; pyserial is imported lazily so this module can
 be tested without the library or hardware. Third-party I/O stays in adapters.
 See protocol/serial_v1.md and protocol/serial_vectors.json.
 """
+
 import os
 import termios
 import time
 from collections.abc import Mapping
 from typing import Any, NoReturn, Protocol, cast, runtime_checkable
 
-from farm.contracts.actions import TEXT_CHARSET, TEXT_MAX_CHARS, Key, Swipe, Tap, Text
+from farm.contracts.actions import (
+    TEXT_CHARSET,
+    TEXT_MAX_CHARS,
+    Key,
+    Pinch,
+    Swipe,
+    Tap,
+    Text,
+)
 from farm.contracts.errors import InputError, UnsupportedAction
 from farm.contracts.models import InputMode
 
@@ -31,7 +40,7 @@ _KEY_CODES = frozenset({"HOME", "BACK", "ENTER", "DEL"})
 
 def _supported_action(action: object) -> bool:
     """Key/Text need composite firmware; APP_SWITCH stays a touch macro (D-7)."""
-    if isinstance(action, (Tap, Swipe, Text)):
+    if isinstance(action, (Tap, Swipe, Pinch, Text)):
         return True
     if isinstance(action, Key):
         return str(action.code) in _KEY_CODES
@@ -74,8 +83,7 @@ def _encode_unchecked(command: Mapping[str, Any]) -> str:
         return " ".join(parts)
     if name == "swipe":
         return "SWIPE " + " ".join(
-            str(int(command[key]))
-            for key in ("x1", "y1", "x2", "y2", "ms")
+            str(int(command[key])) for key in ("x1", "y1", "x2", "y2", "ms")
         )
     if name == "key":
         raw_count = command.get("count", 1)
@@ -102,8 +110,11 @@ def _encode_unchecked(command: Mapping[str, Any]) -> str:
         return "STOP"
     if name == "path":
         return "PATH " + " ".join(
-            str(int(command[key]))
-            for key in ("x1", "y1", "x2", "y2", "ms", "hold")
+            str(int(command[key])) for key in ("x1", "y1", "x2", "y2", "ms", "hold")
+        )
+    if name == "pinch":
+        return "PINCH " + " ".join(
+            str(int(command[key])) for key in ("x", "y", "spread", "ms")
         )
     if name == "raw":
         return str(command["line"])
@@ -186,7 +197,11 @@ class Esp32SerialBackend:
 
         c = self._touch_comp
         return compensate_board_x(
-            px, self.width, int(c["display_w"]), float(c["x_translate"]), float(c["x_scale"])
+            px,
+            self.width,
+            int(c["display_w"]),
+            float(c["x_translate"]),
+            float(c["x_scale"]),
         )
 
     def _comp_y(self, py: int) -> int:
@@ -196,7 +211,11 @@ class Esp32SerialBackend:
 
         c = self._touch_comp
         return compensate_board_y(
-            py, self.height, int(c["display_h"]), float(c["y_translate"]), float(c["y_scale"])
+            py,
+            self.height,
+            int(c["display_h"]),
+            float(c["y_translate"]),
+            float(c["y_scale"]),
         )
 
     def supports(self, action: object) -> bool:
@@ -233,6 +252,32 @@ class Esp32SerialBackend:
                 "y2": self._comp_y(_to_pixels(action.y2, self.height)),
                 "ms": action.duration_ms,
             }
+        elif isinstance(action, Pinch):
+            if not _MIN_SWIPE_MS <= action.duration_ms <= _MAX_SWIPE_MS:
+                raise ValueError(
+                    f"pinch duration must be {_MIN_SWIPE_MS}..{_MAX_SWIPE_MS} ms"
+                )
+            # The board blocks for the whole gesture; the host deadline must
+            # cover it or a late DONE would be consumed by the next command.
+            extra_s = action.duration_ms / 1000.0
+            cx = self._comp_x(_to_pixels(action.x, self.width))
+            cy = self._comp_y(_to_pixels(action.y, self.height))
+            spread_px = int(round(action.spread * self.width))
+            if not 10 <= spread_px <= 1000:
+                raise ValueError(
+                    f"pinch spread must map to 10..1000 board px, got {spread_px}"
+                )
+            if not (0 <= cx - spread_px and cx + spread_px <= self.width):
+                raise ValueError("pinch fingers must stay on screen")
+            if not 0 <= cy <= self.height:
+                raise ValueError("pinch center must stay on screen")
+            command = {
+                "name": "pinch",
+                "x": cx,
+                "y": cy,
+                "spread": spread_px,
+                "ms": action.duration_ms,
+            }
         elif isinstance(action, Key):
             command = {"name": "key", "code": str(action.code), "count": action.count}
         elif isinstance(action, Text):
@@ -242,7 +287,9 @@ class Esp32SerialBackend:
                 raise ValueError(f"TEXT payload exceeds {TEXT_MAX_CHARS} characters")
             unsupported = set(action.value) - TEXT_CHARSET
             if unsupported:
-                raise ValueError(f"TEXT charset only; unsupported: {''.join(sorted(unsupported))!r}")
+                raise ValueError(
+                    f"TEXT charset only; unsupported: {''.join(sorted(unsupported))!r}"
+                )
             command = {"name": "text", "value": action.value}
         else:
             raise UnsupportedAction("action not supported by this HID backend")
@@ -379,11 +426,15 @@ class Esp32SerialBackend:
         self.firmware_version, self.protocol_version = parsed
         expected = f"{_EXPECTED_FW} {_EXPECTED_PROTO}"
         if parsed != (_EXPECTED_FW, _EXPECTED_PROTO):
-            self.version_mismatch = f"version mismatch: got {parsed[0]} {parsed[1]}, expected {expected}"
+            self.version_mismatch = (
+                f"version mismatch: got {parsed[0]} {parsed[1]}, expected {expected}"
+            )
             if self.strict_version:
                 raise InputError(self.version_mismatch)
 
-    def sync_resolution(self, width: int | None = None, height: int | None = None) -> None:
+    def sync_resolution(
+        self, width: int | None = None, height: int | None = None
+    ) -> None:
         w = self.width if width is None else width
         h = self.height if height is None else height
         self._send_and_expect(encode_command({"name": "res", "w": w, "h": h}), "OK")
@@ -408,9 +459,7 @@ class Esp32SerialBackend:
             self.closed = True
             self._serial.close()
 
-    def _send_and_expect(
-        self, line: str, expected: str, extra_s: float = 0.0
-    ) -> None:
+    def _send_and_expect(self, line: str, expected: str, extra_s: float = 0.0) -> None:
         self._serial.write((line + "\n").encode("ascii"))
         deadline = time.monotonic() + self.timeout_s + extra_s
         while time.monotonic() < deadline:

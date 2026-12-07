@@ -56,6 +56,18 @@ def test_keyevent_codes_cover_app_switch_unlike_hid():
     assert transport.sent[-2:] == [["shell", "input", "keyevent", "3"]] * 2
 
 
+def test_pinch_has_no_adb_verb_and_stays_hid_only():
+    from farm.contracts.actions import Pinch
+    from farm.contracts.errors import UnsupportedAction
+
+    transport = FakeTransport()
+    backend = make_backend(transport=transport)
+    assert not backend.supports(Pinch(x=0.5, y=0.5, spread=0.1, duration_ms=600))
+    with pytest.raises(UnsupportedAction, match="multi-touch"):
+        backend.perform(Pinch(x=0.5, y=0.5, spread=0.1, duration_ms=600))
+    assert transport.sent == []
+
+
 def test_text_uses_hid_charset_with_adb_space_escape():
     transport = FakeTransport()
     backend = make_backend(transport=transport)

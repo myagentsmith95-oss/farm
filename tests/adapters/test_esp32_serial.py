@@ -1,4 +1,5 @@
 """Serial protocol v1: golden vectors and the ESP32 adapter, without hardware."""
+
 import json
 import sys
 import time
@@ -21,9 +22,9 @@ from farm.testing.fake_serial import FakeEsp32Serial
 from tests.contracts.input_backend_suite import InputBackendContract
 
 VECTORS = json.loads(
-    (Path(__file__).resolve().parents[2] / "protocol" / "serial_vectors.json").read_text(
-        encoding="utf-8"
-    )
+    (
+        Path(__file__).resolve().parents[2] / "protocol" / "serial_vectors.json"
+    ).read_text(encoding="utf-8")
 )
 CASES = VECTORS["cases"]
 
@@ -54,6 +55,7 @@ class ResponsiveSerial(FakeEsp32Serial):
         elif (
             data.startswith(b"TAP")
             or data.startswith(b"SWIPE")
+            or data.startswith(b"PINCH")
             or data.startswith(b"KEY ")
             or data.startswith(b"TEXT ")
         ):
@@ -228,11 +230,54 @@ def test_touch_compensation_maps_edge_into_alive_band():
         "y_scale": 0.067749,
     }
     serial = FakeEsp32Serial()
-    backend = Esp32SerialBackend(serial, width=494, height=1080, timeout_s=0.05, touch_comp=comp)
+    backend = Esp32SerialBackend(
+        serial, width=494, height=1080, timeout_s=0.05, touch_comp=comp
+    )
     serial.feed("DONE")
     # Crop x=60/494 (norm 0.1215) is dead uncompensated; compensated -> 199.
     backend.perform(Tap(x=60 / 494, y=1040 / 1080))
     assert serial.sent == [b"TAP 199 1040\n"]
+
+
+def test_pinch_encodes_center_spread_duration():
+
+    assert (
+        encode_command({"name": "pinch", "x": 199, "y": 105, "spread": 80, "ms": 500})
+        == "PINCH 199 105 80 500"
+    )
+
+
+def test_pinch_performs_compensated_center_with_raw_spread():
+    from farm.adapters.esp32_serial import Esp32SerialBackend
+    from farm.contracts.actions import Pinch
+    from farm.testing.fake_serial import FakeEsp32Serial
+
+    comp = {
+        "display_w": 1080.0,
+        "display_h": 2220.0,
+        "x_translate": -1563.0,
+        "x_scale": 0.128448,
+        "y_translate": 0.0,
+        "y_scale": 0.067749,
+    }
+    serial = FakeEsp32Serial()
+    backend = Esp32SerialBackend(
+        serial, width=494, height=1080, timeout_s=0.05, touch_comp=comp
+    )
+    serial.feed("DONE")
+    backend.perform(Pinch(x=0.5, y=0.5, spread=80 / 494, duration_ms=600))
+    assert serial.sent == [b"PINCH 247 540 80 600\n"]
+
+
+def test_pinch_rejects_off_screen_fingers_before_sending():
+    from farm.contracts.actions import Pinch
+
+    serial, plain = make_backend()
+    with pytest.raises(ValueError, match="on screen"):
+        plain.perform(Pinch(x=0.02, y=0.5, spread=80 / 494, duration_ms=600))
+    with pytest.raises(ValueError, match="spread"):
+        plain.perform(Pinch(x=0.5, y=0.5, spread=2 / 494, duration_ms=600))
+    assert serial.sent == []
 
 
 def test_swipe_below_firmware_minimum_is_rejected_before_sending():
@@ -390,7 +435,11 @@ def test_perform_after_close_raises_input_error():
 
 def test_open_sequence_preconfigures_then_opens_with_rts_first(monkeypatch):
     calls = []
-    monkeypatch.setattr(esp32_serial, "_preconfigure_port", lambda port: calls.append(("preconfigure", port)))
+    monkeypatch.setattr(
+        esp32_serial,
+        "_preconfigure_port",
+        lambda port: calls.append(("preconfigure", port)),
+    )
 
     def fake_open(port, baud, timeout):
         calls.append(("open", port, baud, timeout))
@@ -435,7 +484,9 @@ def test_pyserial_open_drops_rts_before_dtr_and_drains_stale_input(monkeypatch):
             self.order.append("drain")
 
     handle = FakeHandle()
-    monkeypatch.setitem(sys.modules, "serial", types.SimpleNamespace(Serial=lambda: handle))
+    monkeypatch.setitem(
+        sys.modules, "serial", types.SimpleNamespace(Serial=lambda: handle)
+    )
     result = esp32_serial._open_pyserial("/dev/x", 115200, 1.0)
     assert result is handle
     assert handle.dsrdtr is False
@@ -521,8 +572,20 @@ def test_bare_err_is_an_error_reply():
 def test_encoder_covers_heartbeat_stop_and_path():
     assert encode_command({"name": "hb"}) == "HB"
     assert encode_command({"name": "stop"}) == "STOP"
-    assert encode_command({"name": "path", "x1": 247, "y1": 950, "x2": 247,
-                          "y2": 400, "ms": 400, "hold": 600}) == "PATH 247 950 247 400 400 600"
+    assert (
+        encode_command(
+            {
+                "name": "path",
+                "x1": 247,
+                "y1": 950,
+                "x2": 247,
+                "y2": 400,
+                "ms": 400,
+                "hold": 600,
+            }
+        )
+        == "PATH 247 950 247 400 400 600"
+    )
 
 
 def test_heartbeat_expects_ok():

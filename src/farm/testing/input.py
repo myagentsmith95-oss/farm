@@ -1,11 +1,12 @@
 """In-memory InputBackend that records what it was asked to do."""
+
 from collections.abc import Iterable
 
 from farm.contracts.actions import Action
 from farm.contracts.errors import InputError, UnsupportedAction
 from farm.contracts.models import InputMode
 
-ALL_KINDS = ("tap", "swipe", "key", "text")
+ALL_KINDS = ("tap", "swipe", "pinch", "key", "text")
 
 
 class FakeInputBackend:
