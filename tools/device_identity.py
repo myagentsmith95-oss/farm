@@ -16,7 +16,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from farm.adapters.adb_transport import SubprocessAdbTransport  # noqa: E402
-from farm.registry.device_identity import collect_device_info, with_board  # noqa: E402
+from farm.registry.device_identity import (  # noqa: E402
+    collect_device_info,
+    with_board,
+    with_hardware_serial,
+)
 from farm.registry.device_store import by_serial, upsert  # noqa: E402
 
 
@@ -26,6 +30,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--adb-bin", default="/tmp/opencode/adb-pt/platform-tools/adb")
     parser.add_argument("--seat", required=True)
     parser.add_argument("--board-serial", default=None)
+    parser.add_argument(
+        "--hardware-serial",
+        default=None,
+        help="Settings > Status serial (HID-read, human-verified)",
+    )
     parser.add_argument("--store", default="var/devices.json")
     parser.add_argument("--timeout", type=float, default=15.0)
     args = parser.parse_args(argv)
@@ -37,6 +46,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     if args.board_serial:
         identity = with_board(identity, args.board_serial)
+    if args.hardware_serial:
+        identity = with_hardware_serial(identity, args.hardware_serial)
     if identity.phone_serial is None:
         print("no phone serial readable; not stored")
         return 1
