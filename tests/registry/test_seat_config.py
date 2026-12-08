@@ -85,3 +85,12 @@ def test_adb_needs_display_size(tmp_path):
     }
     with pytest.raises(ValueError, match="display_w"):
         load_seats_file(_write(tmp_path, [seat]))
+
+
+def test_device_serial_is_optional_and_carried(tmp_path):
+    seat = dict(SEAT2)
+    seat["device_serial"] = "RF8K0000000"
+    seats = load_seats_file(_write(tmp_path, [seat]))
+    assert seats[0].device_serial == "RF8K0000000"
+    plain = load_seats_file(_write(tmp_path, [SEAT2]))
+    assert plain[0].device_serial is None

@@ -423,7 +423,14 @@ def _build_rig_from_configs(
                 f"  {seat.device_id}: dual-mode, primary is {primary.mode.value} (fallback not routed yet)"
             )
         rig.backends[seat.device_id] = primary
-        observer = ActionObserver(primary, rig.log, device_id=seat.device_id)
+        serial_for_log = seat.device_serial
+        if serial_for_log is None and InputMode.ADB in seat.input_modes:
+            # ADB addresses the handset directly: the transport serial IS the
+            # phone serial. HID seats need the human-recorded device_serial.
+            serial_for_log = seat.adb_serial
+        observer = ActionObserver(
+            primary, rig.log, device_id=seat.device_id, device_serial=serial_for_log
+        )
         observed.append((observer, args.demo))
         wakers[seat.device_id] = observer
     return observed, wakers

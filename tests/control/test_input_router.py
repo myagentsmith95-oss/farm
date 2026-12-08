@@ -1,4 +1,5 @@
 """The action observer: every successful perform() becomes an event."""
+
 import pytest
 
 from farm.contracts.actions import Key, Swipe, Tap, Text
@@ -76,3 +77,27 @@ def test_device_id_is_optional():
     _, observer, log = make_observer(device_id=None)
     observer.perform(Tap(x=0.5, y=0.5))
     assert log.since(0)[0].device_id is None
+
+
+def test_device_serial_rides_along_when_known():
+    from farm.control.input_router import ActionObserver
+    from farm.runner.event_log import InMemoryEventLog
+    from farm.testing.input import FakeInputBackend
+
+    log = InMemoryEventLog()
+    observer = ActionObserver(
+        FakeInputBackend(), log, device_id="seat2", device_serial="S1"
+    )
+    observer.perform(Tap(x=0.5, y=0.5))
+    assert log.since(0)[-1].data["device_serial"] == "S1"
+
+
+def test_device_serial_omitted_when_unknown():
+    from farm.control.input_router import ActionObserver
+    from farm.runner.event_log import InMemoryEventLog
+    from farm.testing.input import FakeInputBackend
+
+    log = InMemoryEventLog()
+    observer = ActionObserver(FakeInputBackend(), log, device_id="seat2")
+    observer.perform(Tap(x=0.5, y=0.5))
+    assert "device_serial" not in log.since(0)[-1].data
