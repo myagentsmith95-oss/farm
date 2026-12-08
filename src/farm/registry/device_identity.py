@@ -34,6 +34,7 @@ class DeviceIdentity(BaseModel):
     seat_id: str
     board_serial: str | None = None
     phone_serial: str | None = None
+    hardware_serial: str | None = None
     model: str | None = None
     android_id: str | None = None
     android_release: str | None = None
@@ -89,3 +90,10 @@ def collect_device_info(
 def with_board(identity: DeviceIdentity, board_serial: str) -> DeviceIdentity:
     """Attach the HID board serial; returns a new record (frozen model)."""
     return identity.model_copy(update={"board_serial": board_serial})
+
+
+def with_hardware_serial(
+    identity: DeviceIdentity, hardware_serial: str
+) -> DeviceIdentity:
+    """Attach the Settings > Status serial; returns a new record (frozen model)."""
+    return identity.model_copy(update={"hardware_serial": hardware_serial})

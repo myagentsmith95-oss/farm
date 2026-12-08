@@ -47,6 +47,15 @@ def test_with_board_returns_new_record_with_hid_link():
     assert identity.board_serial is None
 
 
+def test_with_hardware_serial_links_settings_serial():
+    from farm.registry.device_identity import with_hardware_serial
+
+    identity = collect_device_info(FakeTransport(VALUES), "seat9")
+    linked = with_hardware_serial(identity, "RF8K0000000")
+    assert linked.hardware_serial == "RF8K0000000"
+    assert identity.hardware_serial is None
+
+
 def test_missing_keys_become_none_not_failure():
     identity = collect_device_info(FakeTransport({}), "seat9")
     assert identity.model is None
