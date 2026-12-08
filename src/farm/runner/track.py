@@ -43,16 +43,17 @@ def _describe_action(action: dict[str, Any]) -> str:
 
 
 def render_event(event: Event) -> str:
-    """One human line: `#12 20:41:03 seat2 TAP x=0.12 y=0.96 [hid]`."""
+    """One human line: `#12 20:41:03 seat2@SERIAL TAP x=0.12 y=0.96 [hid]`."""
     data = event.data if isinstance(event.data, dict) else {}
     action = data.get("action")
+    serial = data.get("device_serial")
+    seat = event.device_id or "-"
+    where = f"{seat}@{serial}" if isinstance(serial, str) and serial else seat
     if event.kind == "action.performed" and isinstance(action, dict):
         what = _describe_action(action)
         mode = data.get("mode", "?")
-        return f"#{event.seq} {_wallclock(event.ts_ns)} {event.device_id or '-'} {what} [{mode}]"
-    return (
-        f"#{event.seq} {_wallclock(event.ts_ns)} {event.device_id or '-'} {event.kind}"
-    )
+        return f"#{event.seq} {_wallclock(event.ts_ns)} {where} {what} [{mode}]"
+    return f"#{event.seq} {_wallclock(event.ts_ns)} {where} {event.kind}"
 
 
 def dump_jsonl(path: str | Path, events: list[Event]) -> int:

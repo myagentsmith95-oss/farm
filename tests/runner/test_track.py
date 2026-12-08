@@ -17,10 +17,28 @@ def _performed(seq, action, mode="hid"):
     )
 
 
-def test_render_tap_line_is_human():
+def test_render_shows_seat_at_serial_when_known():
+    from farm.contracts.event_log import Event
+
+    event = Event(
+        seq=1,
+        ts_ns=1_000_000_000,
+        kind="action.performed",
+        device_id="seat2",
+        data={
+            "action": Tap(x=0.5, y=0.5).model_dump(mode="json"),
+            "mode": "hid",
+            "device_serial": "S1",
+        },
+    )
+    line = render_event(event)
+    assert "seat2@S1" in line and "TAP" in line
+
+
+def test_render_without_serial_stays_plain():
     line = render_event(_performed(12, Tap(x=60 / 494, y=1040 / 1080)))
     assert line.startswith("#12 ")
-    assert "seat2" in line and "TAP" in line and "[hid]" in line
+    assert "seat2" in line and "@" not in line.split("TAP")[0]
 
 
 def test_render_covers_every_action_kind():

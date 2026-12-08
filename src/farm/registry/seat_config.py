@@ -50,6 +50,7 @@ class SeatConfig(_Model):
     video_dev: NonBlank | None = None
     board_serial: NonBlank | None = None
     adb_serial: NonBlank | None = None
+    device_serial: NonBlank | None = None
     res_w: Annotated[int, Field(gt=0)] = 494
     res_h: Annotated[int, Field(gt=0)] = 1019
     touch_comp: TouchComp | None = None
