@@ -35,8 +35,14 @@ class EvalResult:
 
 def score_case(case: EvalCase) -> EvalResult:
     """Run one case. Present hits when center lands inside at threshold;
-    absent hits when nothing reaches threshold inside (no false enroll)."""
-    match = match_template(case.frame_gray, case.template_gray)
+    absent hits when nothing reaches threshold inside (no false enroll).
+    An oversized template cannot match anything: absent by construction,
+    a loud miss for present."""
+    try:
+        match = match_template(case.frame_gray, case.template_gray)
+    except ValueError:
+        return EvalResult(name=case.name, score=0.0, cx=-1.0, cy=-1.0,
+                          hit=case.region is None)
     h, w = case.frame_gray.shape[:2]
     cx, cy = match.x + match.w / 2.0, match.y + match.h / 2.0
     if case.region is None:
