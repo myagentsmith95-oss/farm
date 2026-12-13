@@ -152,7 +152,7 @@ class StubBackend:
         self.width = width
         self.height = height
         self.synced = []
-        self.firmware_version = "touch-fw-3.3"
+        self.firmware_version = "touch-fw-3.4-pinch"
         self.protocol_version = "serial_v1"
         self.version_mismatch = None
 
@@ -206,7 +206,7 @@ def test_report_versions_flags_mismatch():
     ok, bad = StubBackend(), StubBackend()
     bad.version_mismatch = "version mismatch: got X, expected Y"
     lines = report_versions({"s1": ok, "s2": bad})
-    assert lines[0] == "s1: firmware touch-fw-3.3 serial_v1"
+    assert lines[0] == "s1: firmware touch-fw-3.4-pinch serial_v1"
     assert lines[1].startswith("s2: WARNING")
 
 

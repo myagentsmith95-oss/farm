@@ -1,4 +1,5 @@
 """Diagnostic helpers: classify failures, enforce topology, recover a hung board."""
+
 from collections import deque
 
 from tools.diagnose_topology import (
@@ -42,9 +43,7 @@ def test_force_reset_watches_for_boot_and_ready():
 
 def test_force_reset_resends_res_when_resolution_known():
     serial = FakeSerial([b"BOOT touch-fw-2\n", b"READY\n", b"OK\n"])
-    boot, ready, pings, res_ok = force_reset(
-        serial, wait_s=0.2, resolution=(494, 1019)
-    )
+    boot, ready, pings, res_ok = force_reset(serial, wait_s=0.2, resolution=(494, 1019))
     assert boot and ready and res_ok
     assert b"RES 494 1019\n" in serial.written
     assert serial.written.index(b"RES 494 1019\n") > serial.written.index(b"PING\n")
@@ -100,8 +99,14 @@ def _frame_with_area(area):
     from farm.contracts.frame import Frame, FrameSource
 
     img = np.full((8, 8, 3), 9, dtype=np.uint8)
-    return Frame(width=64, height=64, captured_ns=1, source=FrameSource.UVC,
-                 data=cv2.imencode(".jpg", img)[1].tobytes(), area=area)
+    return Frame(
+        width=64,
+        height=64,
+        captured_ns=1,
+        source=FrameSource.UVC,
+        data=cv2.imencode(".jpg", img)[1].tobytes(),
+        area=area,
+    )
 
 
 def test_probe_card_via_console_reports_active_on_stable_crop():
@@ -140,14 +145,17 @@ def test_probe_card_via_console_maps_server_reason_to_state():
     def dark(reason):
         def fetch(base_url, seat):
             raise StaleFrame(reason)
+
         return fetch
 
     state, area, detail = probe_card_via_console(
-        "http://x", "s1", 3, 0.0, fetch=dark("no HDMI signal"))
+        "http://x", "s1", 3, 0.0, fetch=dark("no HDMI signal")
+    )
     assert (state, area) == ("NO_SIGNAL", None)
     assert "HDMI" in detail
     state, area, detail = probe_card_via_console(
-        "http://x", "s1", 3, 0.0, fetch=dark("no active area"))
+        "http://x", "s1", 3, 0.0, fetch=dark("no active area")
+    )
     assert state == "BLACK"
 
 
@@ -179,7 +187,7 @@ def test_handshake_and_res_syncs_coordinate_space():
 def test_handshake_and_res_refuses_on_boot():
     from tools.diagnose_topology import handshake_and_res
 
-    serial = FakeSerial([b"BOOT touch-fw-3.3\n", b"READY\n", b"OK\n"])
+    serial = FakeSerial([b"BOOT touch-fw-3.4-pinch\n", b"READY\n", b"OK\n"])
     assert handshake_and_res(serial, 494, 1019) is False
 
 
