@@ -27,12 +27,13 @@ encoder and on the firmware. Hardware facts come from `docs/ARCHITECTURE.md` §�
 | `KEY <NAME> [count]` | `DONE` / `ERR unknown key` / `ERR out of range` | HOME/BACK = consumer 0x223/0x224; ENTER/DEL = keyboard RETURN/BACKSPACE. Count defaults to 1, valid 1..32; repeats execute atomically with one reply. APP_SWITCH is not a HID key (D-7). |
 | `TEXT <payload>` | `DONE` / `ERR bad text` | US-layout keyboard. Charset: letters, digits, space, `-`, `=`, `,`, `.`; max 91 payload chars ("TEXT " + 91 = MAX_LINE 96). Spaces are typed via usage 0x2C; unsupported chars give `ERR bad text`. |
 | `PATH <x1> <y1> <x2> <y2> <ms> <hold>` | `DONE` / `ERR out of range` | Swipe, then hold the end point, then lift (e.g. recents: swipe up + hold). `ms` 16..10000, `hold` 0..5000. Touch-only; the board sends no keys. |
+| `PINCH <x> <y> <spread> <ms>` | `DONE` / `ERR out of range` | Two fingers part horizontally from the center; `spread` 10..1000, `ms` 16..10000, both endpoints must stay on screen. |
 | `HB` | `OK` | Heartbeat: proves the host is alive and resets the contact watchdog. |
 | `STOP` | `DONE` | Release every contact (touch + keys) now; no-op when idle. Not mid-gesture preemption: counted repeats stay atomic (C74) and the lockstep host cannot have a second command in flight — see §7. |
 
 Board-initiated lines:
 
-- `BOOT <name> reset=<token>` on **every** restart. `touch-fw-3.3` reads
+- `BOOT <name> reset=<token>` on **every** restart. `touch-fw-3.4-pinch` reads
   `rtc_get_reset_reason(0)` and emits a compact token (`POWERON`, `SW_CPU`,
   `BROWNOUT`, watchdog variants, `UNKNOWN`), so a crash, a brownout and a deliberate
   recovery can be told apart. An unexpected `BOOT` during a session still means the
@@ -79,7 +80,7 @@ Implemented as `open_esp32_no_reset()` in `farm.adapters.esp32_serial`.
 
 ## 6. Golden vectors and the Python side
 
-`serial_vectors.json` carries 51 cases: handshake, firmware/protocol `VERSION`, `KEY` (single, counted x5, zero/too-many rejected, APP_SWITCH), `TEXT` (single word, spaces, punctuation, max-length 91, bad char, too long), `HB`/`STOP`, `PATH` (recents shape, bad dur/hold rejected), trailing-garbage rejection, `RES`
+`serial_vectors.json` carries 58 cases: handshake, firmware/protocol `VERSION`, `KEY` (single, counted x5, zero/too-many rejected, APP_SWITCH), `TEXT` (single word, spaces, punctuation, max-length 91, bad char, too long), `HB`/`STOP`, `PATH` (recents shape, bad dur/hold rejected), `PINCH` (valid, bad spread/duration/endpoint rejected), trailing-garbage rejection, `RES`
 boundaries, TAP/SWIPE boundary coordinates and min/max durations, invalid inputs, the
 unknown-command and line-too-long errors, and the boot banner. Each case has a structured `command`, the exact `host` line,
 and the expected `board` reply, so the encoder and the firmware can be checked against
@@ -103,7 +104,8 @@ Verified 26/26 on both seats on 22 November 2026 with `touch-fw-2`, and 27/27 on
 seats on 1 December 2026 after flashing `touch-fw-3`, then 33/33 on both after the
 composite-key extension, 37/37 after the TEXT fix, 40/40 after counted `KEY DEL n`,
 45/45 after `HB`/`STOP`/`PATH` on `touch-fw-3.2`, and 51/51 after receive-side
-strictness (trailing-garbage rejection) on `touch-fw-3.3`. The `boot_banner` vector's reset
+strictness (trailing-garbage rejection) on `touch-fw-3.3`, and 58/58 with the
+`PINCH` vectors on `touch-fw-3.4-pinch`. The `boot_banner` vector's reset
 token varies, so that case passes by observing **no** unexpected BOOT, not by matching
 the string verbatim.
 
@@ -151,8 +153,8 @@ which the firmware clamps — harmless by design.
   runner are future work (W4).
 - `PATH x1 y1 x2 y2 ms hold` swipes, holds the end point `hold` ms (0..5000),
   then lifts — the recents-gesture shape.
-- Since the base: `KEY`, `TEXT`, consumer `HOME`/`BACK`, optional `PINCH`
-  (still open); version in the `BOOT` banner (settles O6).
+- Since the base: `KEY`, `TEXT`, consumer `HOME`/`BACK`, `PINCH`
+  (touch-fw-3.4); version in the `BOOT` banner (settles O6).
 
 ### touch-fw-3.3 deltas (review v6 F6/L14)
 
