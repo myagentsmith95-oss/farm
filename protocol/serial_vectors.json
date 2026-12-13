@@ -360,6 +360,118 @@
       "board": "ERR out of range"
     },
     {
+      "id": "pinch_proven",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "pinch",
+        "x": 247,
+        "y": 509,
+        "spread": 100,
+        "ms": 500
+      },
+      "host": "PINCH 247 509 100 500",
+      "board": "DONE"
+    },
+    {
+      "id": "pinch_min_spread",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "pinch",
+        "x": 247,
+        "y": 509,
+        "spread": 10,
+        "ms": 500
+      },
+      "host": "PINCH 247 509 10 500",
+      "board": "DONE"
+    },
+    {
+      "id": "pinch_min_duration",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "pinch",
+        "x": 247,
+        "y": 509,
+        "spread": 100,
+        "ms": 16
+      },
+      "host": "PINCH 247 509 100 16",
+      "board": "DONE"
+    },
+    {
+      "id": "pinch_spread_too_small",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "pinch",
+        "x": 247,
+        "y": 509,
+        "spread": 9,
+        "ms": 500
+      },
+      "host": "PINCH 247 509 9 500",
+      "board": "ERR out of range"
+    },
+    {
+      "id": "pinch_spread_too_big",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "pinch",
+        "x": 247,
+        "y": 509,
+        "spread": 1001,
+        "ms": 500
+      },
+      "host": "PINCH 247 509 1001 500",
+      "board": "ERR out of range"
+    },
+    {
+      "id": "pinch_finger_off_screen",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "pinch",
+        "x": 10,
+        "y": 509,
+        "spread": 100,
+        "ms": 500
+      },
+      "host": "PINCH 10 509 100 500",
+      "board": "ERR out of range"
+    },
+    {
+      "id": "pinch_duration_too_long",
+      "res": [
+        494,
+        1019
+      ],
+      "command": {
+        "name": "pinch",
+        "x": 247,
+        "y": 509,
+        "spread": 100,
+        "ms": 10001
+      },
+      "host": "PINCH 247 509 100 10001",
+      "board": "ERR out of range"
+    },
+    {
       "id": "unknown_command",
       "res": [
         494,
@@ -594,7 +706,7 @@
         "line": "VERSION"
       },
       "host": "VERSION",
-      "board": "OK touch-fw-3.3 serial_v1",
+      "board": "OK touch-fw-3.4-pinch serial_v1",
       "note": "firmware + protocol identity at handshake (O6)"
     },
     {
@@ -750,7 +862,7 @@
         "name": "boot"
       },
       "host": null,
-      "board": "BOOT touch-fw-3.3 reset=POWERON",
+      "board": "BOOT touch-fw-3.4-pinch reset=POWERON",
       "note": "board-initiated on every restart; reset token varies (POWERON/SW_CPU/BROWNOUT/watchdog...). The runner passes this case by observing NO unexpected BOOT, not by matching this string; an unexpected BOOT means a reset"
     }
   ]

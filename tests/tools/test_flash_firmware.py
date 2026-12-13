@@ -1,4 +1,5 @@
 """N-board flash tool: compile once, upload to every board, verify each."""
+
 import hashlib
 import json
 import tempfile
@@ -59,7 +60,12 @@ class RecordingRunner:
 
 
 class ReadySerial(FakeEsp32Serial):
-    def __init__(self, *, answer: bool = True, version_reply: str = "OK touch-fw-3.3 serial_v1") -> None:
+    def __init__(
+        self,
+        *,
+        answer: bool = True,
+        version_reply: str = "OK touch-fw-3.4-pinch serial_v1",
+    ) -> None:
         super().__init__()
         self.answer = answer
         self.version_reply = version_reply
@@ -105,7 +111,9 @@ def test_select_all_preserves_discovery_order():
 
 
 def test_select_by_serial_respects_requested_order():
-    selected = select_boards(BOARDS, serials=["5C63002523", "5C63001367"], all_boards=False)
+    selected = select_boards(
+        BOARDS, serials=["5C63002523", "5C63001367"], all_boards=False
+    )
     assert [b["serial"] for b in selected] == ["5C63002523", "5C63001367"]
 
 
@@ -201,7 +209,7 @@ def test_verify_records_firmware_identity(tmp_path: Path):
     opener, handles = make_opener()
     report, _ = flash(tmp_path / "sketch.ino", BOARDS, opener=opener)
     assert report.ok is True
-    assert all("touch-fw-3.3" in r.detail for r in report.results)
+    assert all("touch-fw-3.4-pinch" in r.detail for r in report.results)
     assert len(handles) == 2
 
 
