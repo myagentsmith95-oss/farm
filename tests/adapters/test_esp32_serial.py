@@ -609,6 +609,35 @@ def test_run_path_converts_coordinates_and_holds_at_end():
     assert serial.sent == [b"PATH 247 917 247 408 400 600\n"]
 
 
+def test_run_path_applies_touch_comp_like_swipe():
+    from farm.adapters.esp32_serial import Esp32SerialBackend
+    from farm.testing.fake_serial import FakeEsp32Serial
+
+    comp = {
+        "display_w": 1080.0,
+        "display_h": 2220.0,
+        "x_translate": -1563.0,
+        "x_scale": 0.128448,
+        "y_translate": 0.0,
+        "y_scale": 0.067749,
+    }
+    serial = FakeEsp32Serial()
+    backend = Esp32SerialBackend(
+        serial, width=494, height=1080, timeout_s=0.05, touch_comp=comp
+    )
+    serial.feed("DONE")
+    backend.run_path(x1=0.12, y1=0.96, x2=0.12, y2=0.5, duration_ms=400, hold_ms=600)
+    serial2 = FakeEsp32Serial()
+    backend2 = Esp32SerialBackend(
+        serial2, width=494, height=1080, timeout_s=0.05, touch_comp=comp
+    )
+    serial2.feed("DONE")
+    backend2.perform(Swipe(x1=0.12, y1=0.96, x2=0.12, y2=0.5, duration_ms=400))
+    path_coords = serial.sent[0].decode().split()[1:5]
+    swipe_coords = serial2.sent[0].decode().split()[1:5]
+    assert path_coords == swipe_coords
+
+
 def test_run_path_rejects_bad_gesture_bounds():
     serial, backend = make_backend()
     with pytest.raises(ValueError):

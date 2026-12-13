@@ -166,7 +166,7 @@ X/Y. The working descriptor:
 | scroll | [proven, as swipe] | Touchscreen scrolling is a drag. Host-side alias. |
 | double-tap | [designed] | two TAPs with a fixed gap; host-side macro. |
 | path (multi-waypoint drag) | [designed] | firmware extension; one press/release. |
-| pinch / zoom / rotate | [designed] | descriptor already declares 2 fingers; add a command when a scenario needs it. |
+| pinch / zoom | **[proven]** | `PINCH x y spread ms` in touch-fw-3.4 (firmware + encoder + 7 vectors, zoom proven live); rotate stays future. |
 
 **Tier 2 — navigation as touch (host-side macros, no firmware work).**
 
@@ -249,8 +249,8 @@ fixed in the base: `ms < 8` caused divide-by-zero → chip reset; minimum is now
 - Dedup is host-side at-most-once (lockstep, no auto-retry, stale-buffer drain, re-RES
   on recovery); action IDs stay future work for a retrying runner.
 - `PATH x1 y1 x2 y2 ms hold` (swipe + end-hold + lift); `KEY`, `TEXT`, consumer
-  `HOME`/`BACK` shipped earlier; optional `PINCH` still open.
-- `protocol/serial_v1.md` + `serial_vectors.json`: 51 golden vectors for every
+  `HOME`/`BACK` shipped earlier; `PINCH` shipped in touch-fw-3.4.
+- `protocol/serial_v1.md` + `serial_vectors.json`: 58 golden vectors for every
   command, boundary coordinates, min/max durations, invalid inputs. Python encoder
   and firmware run the same vectors.
 
@@ -501,9 +501,10 @@ Task 13 acceptance on the **no-ADB phone**:
 - [x] HOME via consumer key (both seats); BACK via nav-bar tap (consumer 0x224
   is ignored by this ROM — C94); ENTER/DEL/TEXT verified in a real text field
   (drawer search, English IME — C102, `tap_then_type` focus settle)
-- [x] recents via enrolled nav-bar tap (Recents overview photographed Dec 5 on seat1, C101; NOT reproducing Dec 6 on either seat — joint investigation C121-C122: single (60,1040) success unreplicated, macro NOT enrolled, re-proof open in O8;
-  `PATH` swipe-hold opens the drawer on 3-button-nav phones, kept as the
-  gesture primitive)
+- [x] recents via compensated edge tap (199,1040), enrolled C125 and verified on
+  both seats (the clean-park tool uses it daily); the uncompensated (111,990) tap
+  never reproduced (C121). `PATH` swipe-hold opens the drawer on 3-button-nav
+  phones, kept as the gesture primitive)
 - [ ] zero resets across a full session; BOOT recovery re-handshakes and re-RESes
   (soak on seat-1 only since 2026-12-06 — seat-2 is the vision dev seat per
   C114; baseline 2026-12-05 20:41 UTC, morning check 2026-12-06: ~10 h,
@@ -511,7 +512,7 @@ Task 13 acceptance on the **no-ADB phone**:
   polls /api/seats, BLACK exempt, C115)
 - [x] watchdog/STOP releases contacts (boot release + silence-with-contacts-down
   release; STOP verified idle both seats; no spurious WDOG after gestures, C108)
-- [x] all golden vectors green on Python and firmware (51/51 on both seats, 6 Dec 2026, touch-fw-3.3)
+- [x] all golden vectors green on Python and firmware (51/51 on both seats, 6 Dec 2026, touch-fw-3.3; 58/58 on both seats, 13 Dec 2026, touch-fw-3.4-pinch)
 
 Verification status (4 December 2026) — what was actually observed on hardware:
 taps land; `KEY HOME` returns to home on both phones;

@@ -339,10 +339,10 @@ class Esp32SerialBackend:
         extra_s = (duration_ms + hold_ms) / 1000.0
         command = {
             "name": "path",
-            "x1": _to_pixels(x1, self.width),
-            "y1": _to_pixels(y1, self.height),
-            "x2": _to_pixels(x2, self.width),
-            "y2": _to_pixels(y2, self.height),
+            "x1": self._comp_x(_to_pixels(x1, self.width)),
+            "y1": self._comp_y(_to_pixels(y1, self.height)),
+            "x2": self._comp_x(_to_pixels(x2, self.width)),
+            "y2": self._comp_y(_to_pixels(y2, self.height)),
             "ms": duration_ms,
             "hold": hold_ms,
         }
