@@ -5,7 +5,14 @@ import time
 
 import pytest
 
-from farm.app import build_rig, demo_actions, health_check, parse_mapping, parse_seats
+from farm.app import (
+    build_rig,
+    demo_actions,
+    health_check,
+    parse_mapping,
+    parse_seats,
+    resolve_seat_video,
+)
 from farm.console.stream import SeatStream
 from farm.contracts.errors import StaleFrame
 from tests.console.test_stream import jpeg_frame
@@ -43,6 +50,34 @@ def test_parse_seats_accepts_mapping():
 def test_parse_seats_rejects_malformed_entry():
     with pytest.raises(ValueError, match="ID=VIDEO_DEV"):
         parse_seats(["s1"])
+
+
+def test_resolve_seat_video_matches_stable_identity(monkeypatch):
+    from types import SimpleNamespace
+
+    live = SimpleNamespace(
+        by_id="usb-534d:2109-pci-0000:00:1d.0-usb-0:1.2:1.0",
+        by_path="pci-0000:00:1d.0-usb-0:1.2:1.0",
+        video_dev="/dev/video7",
+    )
+    monkeypatch.setattr("farm.app.enumerate_capture_cards", lambda: (live,))
+    assert resolve_seat_video("pci-0000:00:1d.0-usb-0:1.2:1.0")() == "/dev/video7"
+    assert resolve_seat_video(live.by_id)() == "/dev/video7"
+    assert resolve_seat_video("pci-0000:00:1d.0-usb-0:9.9:9.0")() is None
+
+
+def test_resolve_seat_video_never_claims_bare_node(monkeypatch):
+    from types import SimpleNamespace
+
+    live = SimpleNamespace(
+        by_id="usb-534d:2109-pci-0000:00:1d.0-usb-0:1.2:1.0",
+        by_path="pci-0000:00:1d.0-usb-0:1.2:1.0",
+        video_dev="/dev/video7",
+    )
+    monkeypatch.setattr("farm.app.enumerate_capture_cards", lambda: (live,))
+    # A stale /dev/videoN may belong to another card after renumbering:
+    # never adopt a neighbor, fail loudly instead.
+    assert resolve_seat_video("/dev/video7")() is None
 
 
 @pytest.mark.parametrize("entry", ["=foo", "s1="])

@@ -86,6 +86,7 @@ adoption/.gitkeep firmware/esp32_seat/.gitkeep firmware/esp32_seat/hil_touch_upd
 scenarios/.gitkeep services/maa_service/.gitkeep tests/hardware/.gitkeep tests/input/.gitkeep
 tests/integration/.gitkeep tests/properties/.gitkeep tests/soak/.gitkeep tests/unit/.gitkeep tools/__init__.py tools/.gitkeep tools/probe_esp32.py tools/probe_capture.py
 tools/diagnose_topology.py tools/capture_evidence.py tools/run_golden_vectors.py tools/flash_firmware.py tools/soak_watcher.py tools/seed_corpus.py tools/record_corpus.py tools/park_seat.py tools/uiautomator_check.py tools/device_identity.py tools/log_track.py tools/provenance.py
+seats/rig.yaml
 "
 MISSING=0
 for f in $EXPECTED; do
