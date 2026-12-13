@@ -54,7 +54,7 @@ def find_node(xml_text: str, text: str) -> tuple[int, int, int, int] | None:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--adb-serial", required=True)
-    parser.add_argument("--adb-bin", default="/tmp/opencode/adb-pt/platform-tools/adb")
+    parser.add_argument("--adb-bin", default="adb")
     parser.add_argument(
         "--text", required=True, help="exact text= or content-desc= to find"
     )
