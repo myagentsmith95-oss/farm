@@ -1,6 +1,7 @@
 [importlinter]
 root_packages =
     farm
+include_external_packages = True
 
 [importlinter:contract:farm-layering]
 name = farm layering
@@ -19,3 +20,11 @@ layers =
 exhaustive = true
 exhaustive_ignores =
     app
+
+[importlinter:contract:maa-boundary]
+name = LGPL process boundary: farm never imports maa
+type = forbidden
+source_modules =
+    farm
+forbidden_modules =
+    maa

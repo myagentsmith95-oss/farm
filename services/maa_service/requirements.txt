@@ -1,0 +1,5 @@
+# Maa service venv only. Never merged into the farm's requirements:
+# LGPLv3 stays behind the services/ process boundary (see README.md).
+MaaFw
+opencv-python-headless
+numpy
