@@ -1,0 +1,34 @@
+# Rig wiring: USB port paths, not /dev/videoN (C66: numbers shift on reset).
+# by-path keys are stable across renumbers; the pump re-resolves them when a
+# node vanishes (C158). Board identities are stable by-id serials.
+seats:
+  - device_id: seat1
+    input_modes: [hid]
+    video_dev: pci-0000:00:1d.0-usb-0:1.2:1.0
+    board_serial: usb-1a86_USB_Single_Serial_5C63001367-if00
+    res_w: 494
+    res_h: 1080
+    display_w: 1080
+    display_h: 2220
+    touch_comp:
+      display_w: 1080.0
+      display_h: 2220.0
+      x_translate: -1563.0
+      x_scale: 0.128448
+      y_translate: 0.0
+      y_scale: 0.067749
+  - device_id: seat2
+    input_modes: [hid]
+    video_dev: pci-0000:0a:00.0-usb-0:1:1.0
+    board_serial: usb-1a86_USB_Single_Serial_5C63002523-if00
+    res_w: 494
+    res_h: 1080
+    display_w: 1080
+    display_h: 2220
+    touch_comp:
+      display_w: 1080.0
+      display_h: 2220.0
+      x_translate: -1563.0
+      x_scale: 0.128448
+      y_translate: 0.0
+      y_scale: 0.067749

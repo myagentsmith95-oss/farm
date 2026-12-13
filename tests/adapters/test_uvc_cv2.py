@@ -298,3 +298,203 @@ def test_sustained_shift_relatches():
         last = source.refresh()
     assert (last.width, last.height) == (317, 817)
     assert source.area == (800, 100, 1100, 900)
+
+
+class FailingCap:
+    """Every read fails, like a card whose /dev node vanished mid-run."""
+
+    def __init__(self):
+        self.released = False
+
+    def read(self):
+        return False, None
+
+    def isOpened(self):
+        return True
+
+    def release(self):
+        self.released = True
+
+    def set(self, *args):
+        return True
+
+
+class GoodCap:
+    """Always delivers a phone frame."""
+
+    def __init__(self):
+        self.released = False
+
+    def read(self):
+        return True, phone_frame()
+
+    def isOpened(self):
+        return True
+
+    def release(self):
+        self.released = True
+
+    def set(self, *args):
+        return True
+
+
+def test_reopen_switches_to_reresolved_node_after_streak():
+    from farm.adapters.uvc_cv2 import UvcCaptureSource
+    from farm.contracts.errors import CaptureError
+
+    opened = []
+
+    def opener(path):
+        opened.append(path)
+        return GoodCap() if path == "/dev/new" else FailingCap()
+
+    source = UvcCaptureSource(
+        "/dev/old", signal_timeout_s=0.2, retry_interval_s=0.01,
+        resolve=lambda: "/dev/new", reopen_after=3, opener=opener,
+        warmup=2,
+    )
+    source._cap = FailingCap()
+    source._started = True
+    for _ in range(3):
+        with pytest.raises(CaptureError, match="capture read failed"):
+            source.refresh()
+    assert source.video_dev == "/dev/new"
+    assert opened == ["/dev/new"]
+    frame = source.refresh()
+    assert frame.area is not None
+
+
+def test_no_reopen_without_resolver():
+    from farm.adapters.uvc_cv2 import UvcCaptureSource
+    from farm.contracts.errors import CaptureError
+
+    opened = []
+    source = UvcCaptureSource(
+        "/dev/old", signal_timeout_s=0.2, retry_interval_s=0.01,
+        reopen_after=2, opener=opened.append,
+    )
+    old_cap = FailingCap()
+    source._cap = old_cap
+    source._started = True
+    for _ in range(4):
+        with pytest.raises(CaptureError, match="capture read failed"):
+            source.refresh()
+    assert opened == []
+    assert source.video_dev == "/dev/old"
+    assert source._cap is old_cap
+
+
+def test_streak_resets_on_success():
+    from farm.adapters.uvc_cv2 import UvcCaptureSource
+    from farm.contracts.errors import CaptureError
+
+    opened = []
+
+    class ScriptedCap:
+        def __init__(self, script):
+            self.script = list(script)
+            self.index = 0
+
+        def read(self):
+            entry = self.script[min(self.index, len(self.script) - 1)]
+            self.index += 1
+            return entry
+
+        def isOpened(self):
+            return True
+
+        def release(self):
+            pass
+
+        def set(self, *args):
+            return True
+
+    good = (True, phone_frame())
+    cap = ScriptedCap([(False, None), (False, None), good, (False, None), (False, None)])
+    source = UvcCaptureSource(
+        "/dev/old", signal_timeout_s=0.2, retry_interval_s=0.01,
+        resolve=lambda: "/dev/new", reopen_after=3, drain=1,
+        opener=lambda path: opened.append(path) or GoodCap(),
+        warmup=1,
+    )
+    source._cap = cap
+    source._started = True
+    for _ in range(5):
+        try:
+            source.refresh()
+        except CaptureError:
+            pass
+    assert opened == []
+
+
+def test_no_signal_does_not_trigger_reopen():
+    from farm.adapters.uvc_cv2 import UvcCaptureSource
+    from farm.contracts.errors import StaleFrame
+
+    opened = []
+    source = UvcCaptureSource(
+        "/dev/old", signal_timeout_s=0.05, retry_interval_s=0.01,
+        resolve=lambda: "/dev/new", reopen_after=2,
+        opener=lambda path: opened.append(path) or FailingCap(),
+    )
+    source._cap = _StaticColorCap()
+    source._started = True
+    for _ in range(3):
+        with pytest.raises(StaleFrame):
+            source.refresh()
+    assert opened == []
+
+
+class _StaticColorCap:
+    """Module-level so the no-signal test stays readable."""
+
+    def read(self):
+        return True, color_bar_frame()
+
+    def isOpened(self):
+        return True
+
+    def release(self):
+        pass
+
+    def set(self, *args):
+        return True
+
+
+def test_unresolvable_keeps_failing_cleanly():
+    from farm.adapters.uvc_cv2 import UvcCaptureSource
+    from farm.contracts.errors import CaptureError
+
+    opened = []
+    source = UvcCaptureSource(
+        "/dev/old", signal_timeout_s=0.2, retry_interval_s=0.01,
+        resolve=lambda: None, reopen_after=2,
+        opener=lambda path: opened.append(path) or GoodCap(),
+    )
+    source._cap = FailingCap()
+    source._started = True
+    for _ in range(4):
+        with pytest.raises(CaptureError, match="capture read failed"):
+            source.refresh()
+    assert opened == []
+    assert source.video_dev == "/dev/old"
+
+
+def test_reopen_resets_latch():
+    from farm.adapters.uvc_cv2 import UvcCaptureSource
+    from farm.contracts.errors import CaptureError
+
+    source = UvcCaptureSource(
+        "/dev/old", signal_timeout_s=0.2, retry_interval_s=0.01,
+        resolve=lambda: "/dev/new", reopen_after=2,
+        opener=lambda path: GoodCap(),
+        warmup=1,
+    )
+    source._cap = FailingCap()
+    source._started = True
+    source._latched = (1, 2, 3, 4)
+    for _ in range(2):
+        with pytest.raises(CaptureError):
+            source.refresh()
+    assert source._latched is None
+    assert source._votes == []

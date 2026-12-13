@@ -7,7 +7,7 @@ and `latest()` only judges freshness of the stored frame (never waits).
 from __future__ import annotations
 
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, cast
 
 import cv2
@@ -35,6 +35,15 @@ _LATCH_WINDOW = 20
 _RELATCH_AFTER = 10
 _AGREE_TOL = 8
 _FLOOR_FRAC = 0.02
+# Read failures in a row before the source re-resolves its card. Renumbered
+# nodes (C66) fail every read; retrying the dead handle forever is how a seat
+# goes dark until a human restarts the console.
+_REOPEN_AFTER = 10
+
+
+def _default_open(path: str) -> Any:
+    """Open a V4L2 node for capture."""
+    return cv2.VideoCapture(path, cv2.CAP_V4L2)
 
 
 def is_color_bars(frame: Any) -> bool:
@@ -140,9 +149,14 @@ class UvcCaptureSource:
         retry_interval_s: float = _RETRY_INTERVAL_S,
         drain: int = 3,
         crop: bool = True,
+        resolve: Callable[[], str | None] | None = None,
+        reopen_after: int = _REOPEN_AFTER,
+        opener: Callable[[str], Any] | None = None,
     ) -> None:
         if drain < 1:
             raise ValueError(f"drain must be at least 1, got {drain}")
+        if reopen_after < 1:
+            raise ValueError(f"reopen_after must be at least 1, got {reopen_after}")
         self.video_dev = video_dev
         self._settle_s = settle_s
         self._warmup = warmup
@@ -150,6 +164,10 @@ class UvcCaptureSource:
         self.retry_interval_s = retry_interval_s
         self.drain = drain
         self._crop = crop
+        self._resolve = resolve
+        self._reopen_after = reopen_after
+        self._open = opener or _default_open
+        self._read_failures = 0
         self._cap: Any = None
         self._latest: Frame | None = None
         self._started = False
@@ -159,24 +177,97 @@ class UvcCaptureSource:
         self._votes: list[tuple[int, int, int, int]] = []
         self._disagree = 0
 
-    def start(self) -> None:
-        if self._closed:
-            raise CaptureError("source is closed")
-        self._cap = cv2.VideoCapture(self.video_dev, cv2.CAP_V4L2)
-        if not self._cap.isOpened():
-            raise CaptureError(f"cannot open {self.video_dev}")
-        self._cap.set(
+    def _configure(self, cap: Any) -> None:
+        """MJPG 1080p on a freshly opened handle (both start and reopen)."""
+        cap.set(
             cv2.CAP_PROP_FOURCC,
             cv2.VideoWriter_fourcc(*"MJPG"),  # type: ignore[attr-defined]
         )
-        self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, _WIDTH)
-        self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, _HEIGHT)
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, _WIDTH)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, _HEIGHT)
+
+    def start(self) -> None:
+        if self._closed:
+            raise CaptureError("source is closed")
+        self._cap = self._open(self.video_dev)
+        if not self._cap.isOpened():
+            raise CaptureError(f"cannot open {self.video_dev}")
+        self._configure(self._cap)
         time.sleep(self._settle_s)
         for _ in range(self._warmup):
             self._cap.read()
         self._started = True
 
+    def _try_reopen(self) -> bool:
+        """Release the dead handle and open the re-resolved node, if any.
+
+        Never raises: a failed reopen just leaves the pump failing loudly
+        until the card (or its new node) comes back. The crop latch resets
+        so a different chain re-converges instead of serving a stale crop.
+        """
+        if self._resolve is None:
+            return False
+        try:
+            node = self._resolve()
+        except Exception:
+            return False
+        if not node:
+            return False
+        try:
+            cap = self._open(node)
+        except Exception:
+            return False
+        try:
+            opened = cap.isOpened()
+        except Exception:
+            opened = False
+        if not opened:
+            try:
+                cap.release()
+            except Exception:
+                pass
+            return False
+        old, self._cap = self._cap, cap
+        if old is not None:
+            try:
+                old.release()
+            except Exception:
+                pass
+        self._configure(cap)
+        for _ in range(self._warmup):
+            try:
+                cap.read()
+            except Exception:
+                pass
+        self.video_dev = node
+        self._latched = None
+        self._votes = []
+        self._disagree = 0
+        self._latest = None
+        return True
+
     def refresh(self) -> Frame:
+        """Newest frame; re-resolves the card after a streak of dead reads.
+
+        Signal states (no HDMI, black screen) never trigger a reopen: a fresh
+        handle cannot fix an unplugged cable, and churning handles there would
+        only hide the real cause. Only the device-level read failure (a
+        renumbered or replugged node) re-resolves, bounded by reopen_after.
+        """
+        try:
+            frame = self._refresh_once()
+        except CaptureError as exc:
+            if "capture read failed" not in str(exc):
+                raise
+            self._read_failures += 1
+            if self._resolve is not None and self._read_failures >= self._reopen_after:
+                self._read_failures = 0
+                self._try_reopen()
+            raise
+        self._read_failures = 0
+        return frame
+
+    def _refresh_once(self) -> Frame:
         """Wait for a live phone image, crop to the active area, store it.
 
         The card can show color bars for several seconds after HDMI is plugged

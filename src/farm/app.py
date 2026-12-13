@@ -64,6 +64,23 @@ def parse_seats(entries: Sequence[str]) -> dict[str, str]:
     return parse_mapping(entries, "VIDEO_DEV")
 
 
+def resolve_seat_video(port_key: str) -> Callable[[], str | None]:
+    """Re-resolve one seat's card to its current /dev node (C158).
+
+    Matches by stable identity only (by-id, USB port key); a bare videoN
+    from an old flags invocation deliberately resolves to nothing rather
+    than risk grabbing a renumbered neighbor. None means the card is gone:
+    the pump keeps failing loudly until it comes back.
+    """
+    def resolve() -> str | None:
+        for card in enumerate_capture_cards():
+            if port_key in (card.by_id, card.by_path):
+                return card.video_dev
+        return None
+
+    return resolve
+
+
 def parse_touch_comp(entries: Sequence[str]) -> dict[str, dict[str, float]]:
     """Parse repeatable ID=display_w,display_h,x_tr,x_sc,y_tr,y_sc into per-seat maps.
 
@@ -306,7 +323,9 @@ def _build_rig_from_flags(
         card = _match_card(key, cards)
         if card is None:
             raise ValueError(f"no capture card matches {key!r}")
-        source = UvcCaptureSource(card.video_dev, crop=not args.raw)
+        source = UvcCaptureSource(
+            card.video_dev, crop=not args.raw, resolve=resolve_seat_video(key)
+        )
         source.start()
         rig._teardown.append(source.close)
         rig.streams[seat_id] = SeatStream(
@@ -359,7 +378,11 @@ def _build_rig_from_configs(
             card = _match_card(seat.video_dev, cards)
             if card is None:
                 raise ValueError(f"no capture card matches {seat.video_dev!r}")
-            source: Any = UvcCaptureSource(card.video_dev, crop=not args.raw)
+            source: Any = UvcCaptureSource(
+                card.video_dev,
+                crop=not args.raw,
+                resolve=resolve_seat_video(seat.video_dev),
+            )
         elif seat.adb_serial is not None:
             source = AdbCaptureSource(
                 seat.adb_serial,
