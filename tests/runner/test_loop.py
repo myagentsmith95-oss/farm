@@ -125,3 +125,59 @@ def test_library_dir_override_is_honored(tmp_path):
     )
     assert result["ok"] is False
     assert taps == []
+
+
+ICON_SCENES = "tests/vision/fixtures/icons/scenes"
+
+
+def _igray(path):
+    img = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+    assert img is not None, path
+    return img
+
+
+def test_expect_present_hits_and_reports_score():
+    from farm.runner.loop import expect_present
+
+    result = expect_present(_igray(f"{ICON_SCENES}/drawer.png"), "reddit", library="icons")
+    assert result["present"] is True
+    assert result["score"] >= 0.9
+
+
+def test_expect_present_misses_cleanly():
+    from farm.runner.loop import expect_present
+
+    result = expect_present(_igray(f"{ICON_SCENES}/home.jpg"), "reddit", library="icons")
+    assert result["present"] is False
+    assert result["score"] == 0.0
+
+
+def test_expect_absent_is_the_inverse():
+    from farm.runner.loop import expect_absent
+
+    assert expect_absent(_igray(f"{ICON_SCENES}/home.jpg"), "reddit", library="icons")["absent"] is True
+    assert expect_absent(_igray(f"{ICON_SCENES}/drawer.png"), "reddit", library="icons")["absent"] is False
+
+
+def test_expect_honors_region_and_library():
+    from farm.runner.loop import expect_present
+
+    drawer = _igray(f"{ICON_SCENES}/drawer.png")
+    # reddit lives bottom-left; a top-right box must miss it.
+    result = expect_present(drawer, "reddit", library="icons", region=(0.6, 0.0, 1.0, 0.4))
+    assert result["present"] is False
+    # buttons library holds accept, icons library does not.
+    assert expect_present(_gray(f"{SCENES}/accept.png"), "accept")["present"] is True
+
+
+def test_append_receipt_writes_jsonl(tmp_path):
+    from farm.runner.loop import append_receipt
+
+    path = tmp_path / "run.jsonl"
+    append_receipt(path, {"step": "find", "ok": True, "score": 1.0})
+    append_receipt(path, {"step": "tap", "ok": False})
+    import json
+
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert [r["step"] for r in rows] == ["find", "tap"]
+    assert rows[0]["score"] == 1.0
