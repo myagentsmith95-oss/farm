@@ -10,13 +10,14 @@ live rigs wire real backends — no devices in here.
 
 from __future__ import annotations
 
+import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import numpy as np
 
-from farm.vision.find import LIBRARY_DIR, find_button
+from farm.vision.find import ICONS_DIR, LIBRARY_DIR, find_button, find_icon
 from farm.vision.frames import FrameView
 
 Fetch = Callable[[], tuple[np.ndarray, FrameView]]
@@ -35,6 +36,61 @@ def images_differ(before: np.ndarray, after: np.ndarray, min_change: float = _DE
     if before.shape != after.shape:
         return True
     return float(np.abs(before.astype(np.int32) - after.astype(np.int32)).mean()) >= min_change
+
+
+def expect_present(
+    frame_gray: np.ndarray,
+    name: str,
+    library: str = "buttons",
+    threshold: float | None = None,
+    region: tuple[float, float, float, float] | None = None,
+    library_dir: Path | None = None,
+) -> dict[str, float | bool]:
+    """Is the enrolled template on screen? {present, score}.
+
+    The expectation half of a navigator step: callers assert on `present`
+    instead of squinting. Below threshold (or variance floor) reports a
+    clean miss with score 0.0 — never a guess.
+    """
+    if library == "icons":
+        hit = find_icon(
+            frame_gray, name, threshold=threshold, region=region,
+            library_dir=library_dir or ICONS_DIR,
+        )
+    else:
+        hit = find_button(
+            frame_gray, name, threshold=threshold, region=region,
+            library_dir=library_dir or LIBRARY_DIR,
+        )
+    if hit is None:
+        return {"present": False, "score": 0.0}
+    return {"present": True, "score": float(hit["score"])}
+
+
+def expect_absent(
+    frame_gray: np.ndarray,
+    name: str,
+    library: str = "buttons",
+    threshold: float | None = None,
+    region: tuple[float, float, float, float] | None = None,
+    library_dir: Path | None = None,
+) -> dict[str, bool]:
+    """The inverse gate: {absent}. A flow proceeds past a dialog only here."""
+    present = expect_present(
+        frame_gray, name, library=library, threshold=threshold,
+        region=region, library_dir=library_dir,
+    )
+    return {"absent": not present["present"]}
+
+
+def append_receipt(path: str | Path, receipt: Mapping[str, object]) -> None:
+    """One JSON line of step proof: find score, tap point, change verdict.
+
+    The trace is the evidence (proven-actuator rule as a file); a later
+    reader replays what the loop saw without trusting its memory.
+    """
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(dict(receipt)) + "\n")
 
 
 def closed_tap(
