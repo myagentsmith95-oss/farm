@@ -23,12 +23,14 @@ class MaaEngine:
     def __init__(
         self, library_dir: str, bundle_dir: str, user_dir: str, adb_address: str
     ) -> None:
-        from maa import Library  # local import: maa must never leak past here
+        from maa import (
+            Library,  # local import: maa must never leak past here
+            toolkit,
+        )
         from maa import controller as controller_mod
         from maa import pipeline as pipe  # noqa: F401 (re-exported by recognize)
         from maa import resource as resource_mod
         from maa import tasker as tasker_mod
-        from maa import toolkit
 
         Library.open(Path(library_dir))
         toolkit.Toolkit.init_option(user_dir)
