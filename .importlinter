@@ -16,6 +16,7 @@ layers =
     control | registry | vision
     calibration
     capture
+    diag
     contracts
 exhaustive = true
 exhaustive_ignores =
