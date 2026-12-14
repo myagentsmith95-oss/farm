@@ -18,11 +18,6 @@ def _base_state(**overrides):
             {"pci": "0000:0a:00.0", "driver": "xhci_hcd", "alive": True},
         ],
         "kernel_lines": [],
-        "usb_devices": [
-            {"port": "1-1.2", "vendor": "534d", "product": "2109"},
-            {"port": "1-1.3.1.2", "vendor": "534d", "product": "2109"},
-            {"port": "1-1.3.2", "vendor": "1a86", "product": "55d3"},
-        ],
         "cards": [
             {"pin": "pci-0000:00:1d.0-usb-0:1.2:1.0", "node": "/dev/video0"},
             {"pin": "pci-0000:00:1d.0-usb-0:1.3.1.2:1.0", "node": "/dev/video4"},
@@ -61,10 +56,6 @@ def test_controller_death_beats_device_gone():
                 "usb 2-2: USB disconnect, device number 6",
                 "uvcvideo 2-2:1.1: Failed to set UVC probe control : -110 (exp. 26).",
             ],
-            usb_devices=[
-                {"port": "1-1.2", "vendor": "534d", "product": "2109"},
-                {"port": "1-1.3.2", "vendor": "1a86", "product": "55d3"},
-            ],
             cards=[
                 {"pin": "pci-0000:00:1d.0-usb-0:1.2:1.0", "node": "/dev/video0"},
             ],
@@ -91,7 +82,6 @@ def test_controller_death_is_generic_not_nec_specific():
                 "ehci_hcd 0000:00:1d.0: host controller not responding, assume dead",
                 "ehci_hcd 0000:00:1d.0: HC died; cleaning up",
             ],
-            usb_devices=[],
             cards=[],
             seat_pins={"seat1": "pci-0000:00:1d.0-usb-0:1.2:1.0"},
         )
@@ -105,10 +95,6 @@ def test_plain_unplug_is_card_gone_not_controller_dead():
     report = diagnose(
         _base_state(
             kernel_lines=["usb 2-2: USB disconnect, device number 6"],
-            usb_devices=[
-                {"port": "1-1.2", "vendor": "534d", "product": "2109"},
-                {"port": "1-1.3.2", "vendor": "1a86", "product": "55d3"},
-            ],
             cards=[
                 {"pin": "pci-0000:00:1d.0-usb-0:1.2:1.0", "node": "/dev/video0"},
             ],

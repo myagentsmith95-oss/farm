@@ -1,0 +1,58 @@
+"""rig_doctor check: composition of collected facts into one verdict."""
+
+from tools import rig_doctor
+
+
+def _collected(**overrides):
+    base = {
+        "controllers": [],
+        "kernel_lines": [],
+        "cards": [],
+        "seat_pins": {},
+        "holders": {},
+        "signals": {},
+        "frame_hashes": {},
+        "power_controls": {},
+    }
+    base.update(overrides)
+    return base
+
+
+def test_check_ok_for_healthy_rig() -> None:
+    report = rig_doctor.check(_collected())
+    assert report.verdict == "ALL_OK"
+
+
+def test_check_controller_dead() -> None:
+    report = rig_doctor.check(
+        _collected(
+            controllers=[{"pci": "0000:0a:00.0", "driver": "xhci_hcd", "alive": False}],
+            kernel_lines=["xhci_hcd 0000:0a:00.0: HC died; cleaning up"],
+            seat_pins={"seat2": "pci-0000:0a:00.0-usb-0:2:1.0"},
+        )
+    )
+    assert report.verdict == "CONTROLLER_DEAD"
+    assert "0a:00.0" in report.detail
+
+
+def test_format_report_names_verdict_and_fix() -> None:
+    report = rig_doctor.check(
+        _collected(
+            cards=[{"pin": "pci-0000:00:1d.0-usb-0:1.2:1.0", "node": "/dev/video0"}],
+            seat_pins={
+                "seat1": "pci-0000:00:1d.0-usb-0:1.2:1.0",
+                "seat2": "pci-0000:00:1d.0-usb-0:1.9:1.0",
+            },
+        )
+    )
+    text = rig_doctor.format_report(report)
+    assert "CARD_GONE" in text
+    assert "reseat" in text
+
+
+def test_exit_code_matches_verdict() -> None:
+    assert rig_doctor.exit_for("ALL_OK") == 0
+    assert rig_doctor.exit_for("POWER_RISK") == 0
+    assert rig_doctor.exit_for("NO_SIGNAL") == 1
+    assert rig_doctor.exit_for("CONTROLLER_DEAD") == 1
+    assert rig_doctor.exit_for("PIN_STALE_RECOVERABLE") == 1

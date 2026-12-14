@@ -37,13 +37,6 @@ class Controller:
 
 
 @dataclass(frozen=True)
-class UsbDevice:
-    port: str
-    vendor: str
-    product: str
-
-
-@dataclass(frozen=True)
 class Card:
     pin: str
     node: str | None
@@ -67,7 +60,6 @@ class RigState:
 
     controllers: list[Controller] = field(default_factory=list)
     kernel_lines: list[str] = field(default_factory=list)
-    usb_devices: list[UsbDevice] = field(default_factory=list)
     cards: list[Card] = field(default_factory=list)
     seat_pins: dict[str, str] = field(default_factory=dict)
     holders: dict[str, str] = field(default_factory=dict)
@@ -79,7 +71,6 @@ class RigState:
 
     def __post_init__(self) -> None:
         self.controllers = [_coerce(Controller, c) for c in self.controllers]
-        self.usb_devices = [_coerce(UsbDevice, d) for d in self.usb_devices]
         self.cards = [_coerce(Card, c) for c in self.cards]
 
 
