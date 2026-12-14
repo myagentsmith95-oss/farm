@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import Any, TypeVar, cast
 
 # Generic host-controller death shapes. No vendor strings: any xHCI/EHCI/
 # OHCI/UHCI controller that stops responding matches, whatever sits on it.
@@ -62,26 +63,31 @@ class RigState:
     """Plain observed facts. Constructed from literals in tests, from sysfs
     and logs in production collectors."""
 
-    controllers: list = field(default_factory=list)
-    kernel_lines: list = field(default_factory=list)
-    usb_devices: list = field(default_factory=list)
-    cards: list = field(default_factory=list)
-    seat_pins: dict = field(default_factory=dict)
-    holders: dict = field(default_factory=dict)
-    signals: dict = field(default_factory=dict)
-    frame_hashes: dict = field(default_factory=dict)
-    power_controls: dict = field(default_factory=dict)
+    controllers: list[Controller] = field(default_factory=list)
+    kernel_lines: list[str] = field(default_factory=list)
+    usb_devices: list[UsbDevice] = field(default_factory=list)
+    cards: list[Card] = field(default_factory=list)
+    seat_pins: dict[str, str] = field(default_factory=dict)
+    holders: dict[str, str] = field(default_factory=dict)
+    signals: dict[str, bool] = field(default_factory=dict)
+    frame_hashes: dict[str, list[str]] = field(default_factory=dict)
+    power_controls: dict[str, str] = field(default_factory=dict)
     console_alive: bool = False
     console_pid: int | None = None
 
     def __post_init__(self) -> None:
-        self.controllers = [_as(Controller, c) for c in self.controllers]
-        self.usb_devices = [_as(UsbDevice, d) for d in self.usb_devices]
-        self.cards = [_as(Card, c) for c in self.cards]
+        self.controllers = [_coerce(Controller, c) for c in self.controllers]
+        self.usb_devices = [_coerce(UsbDevice, d) for d in self.usb_devices]
+        self.cards = [_coerce(Card, c) for c in self.cards]
 
 
-def _as(cls, value):
-    return value if isinstance(value, cls) else cls(**value)
+T = TypeVar("T")
+
+
+def _coerce(cls: type[T], value: Any) -> T:
+    if isinstance(value, dict):
+        return cls(**value)
+    return cast(T, value)
 
 
 def _dead_controllers(state: RigState) -> list[str]:
