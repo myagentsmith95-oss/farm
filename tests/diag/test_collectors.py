@@ -1,0 +1,142 @@
+"""Collector tests: fake sysfs/proc/journal, assert parsed facts."""
+
+import hashlib
+from pathlib import Path
+
+from farm.diag import collectors
+from farm.diag.verdicts import diagnose
+
+
+def _pci(sysroot: Path, addr: str, cls: str, driver: str | None) -> None:
+    dev = sysroot / "bus/pci/devices" / addr
+    dev.mkdir(parents=True)
+    (dev / "class").write_text(cls + "\n")
+    if driver is not None:
+        (dev / "driver").symlink_to(f"../../../../bus/pci/drivers/{driver}")
+
+
+def _usb_power(sysroot: Path, port: str, mode: str) -> None:
+    power = sysroot / "bus/usb/devices" / port / "power"
+    power.mkdir(parents=True)
+    (power / "control").write_text(mode + "\n")
+
+
+def test_pci_controllers_lists_usb_hosts_only() -> None:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _pci(root, "0000:00:1d.0", "0x0c0320", "ehci_hcd")
+        _pci(root, "0000:0a:00.0", "0x0c0330", "xhci_hcd")
+        _pci(root, "0000:00:1f.2", "0x010601", "ahci")
+        found = {
+            c.pci: (c.driver, c.alive) for c in collectors.pci_usb_controllers(root)
+        }
+        assert found == {
+            "0000:00:1d.0": ("ehci_hcd", True),
+            "0000:0a:00.0": ("xhci_hcd", True),
+        }
+
+
+def test_power_states_reads_control_files() -> None:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _usb_power(root, "1-1.2", "on")
+        _usb_power(root, "4-1.3.1.2", "auto")
+        assert collectors.usb_power_states(root) == {"1-1.2": "on", "4-1.3.1.2": "auto"}
+
+
+class FakeRunner:
+    def __init__(self, out: bytes, code: int = 0) -> None:
+        self.out = out
+        self.code = code
+        self.argv: list[str] | None = None
+
+    def run(self, argv: list[str], timeout_s: float) -> tuple[int, bytes, bytes]:
+        self.argv = argv
+        return self.code, self.out, b""
+
+
+def test_kernel_lines_filters_usb_noise() -> None:
+    runner = FakeRunner(
+        b"Dec 14 20:25:01 host kernel: xhci_hcd 0000:0a:00.0: HC died; cleaning up\n"
+        b"Dec 14 20:25:01 host kernel: usb 2-2: USB disconnect, device number 6\n"
+        b"Dec 14 20:25:02 host systemd[1]: Started Daily apt download activities.\n"
+    )
+    lines = collectors.kernel_usb_lines(runner)
+    assert len(lines) == 2
+    assert all("usb" in line.lower() or "xhci" in line.lower() for line in lines)
+
+
+def test_kernel_lines_runner_failure_returns_empty() -> None:
+    assert collectors.kernel_usb_lines(FakeRunner(b"", code=1)) == []
+
+
+def test_video_holders_names_pid_and_comm() -> None:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        fd_dir = root / "3580" / "fd"
+        fd_dir.mkdir(parents=True)
+        (root / "3580" / "comm").write_text("python\n")
+        (fd_dir / "9").symlink_to("/dev/video4")
+        (fd_dir / "3").symlink_to("socket:[123]")
+        holders = collectors.video_holders(str(root), ["/dev/video4", "/dev/video0"])
+        assert holders == {"/dev/video4": "pid 3580 (python)"}
+
+
+def _fake_read_factory(pages: dict[str, list]) -> object:
+    class Reader:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def __call__(self, seat: str) -> bytes:
+            self.calls.append(seat)
+            page = pages[seat].pop(0)
+            if isinstance(page, Exception):
+                raise page
+            return page
+
+    return Reader()
+
+
+def test_sample_frames_hashes_and_signals() -> None:
+    from farm.contracts.errors import StaleFrame
+
+    reader = _fake_read_factory(
+        {
+            "seat1": [b"a", b"b", b"c"],
+            "seat2": [
+                StaleFrame("no HDMI signal"),
+                StaleFrame("no HDMI signal"),
+                StaleFrame("no HDMI signal"),
+            ],
+        }
+    )
+    hashes, signals = collectors.sample_frames(
+        reader, ["seat1", "seat2"], n=3, interval_s=0
+    )
+    assert signals == {"seat1": True, "seat2": False}
+    assert hashes["seat1"] == [
+        hashlib.sha256(x).hexdigest() for x in (b"a", b"b", b"c")
+    ]
+    assert hashes["seat2"] == []
+
+
+def test_collected_pieces_feed_diagnose() -> None:
+    from farm.diag.verdicts import RigState
+
+    state = RigState(
+        controllers=[{"pci": "0000:00:1d.0", "driver": "ehci_hcd", "alive": True}],
+        kernel_lines=[],
+        cards=[],
+        seat_pins={},
+        holders={},
+        signals={},
+        frame_hashes={},
+        power_controls={},
+    )
+    assert diagnose(state).verdict == "ALL_OK"
