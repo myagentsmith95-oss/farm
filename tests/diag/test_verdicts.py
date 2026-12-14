@@ -27,8 +27,10 @@ def _base_state(**overrides):
             {"pin": "pci-0000:00:1d.0-usb-0:1.2:1.0", "node": "/dev/video0"},
             {"pin": "pci-0000:00:1d.0-usb-0:1.3.1.2:1.0", "node": "/dev/video4"},
         ],
-        "seat_pins": {"seat1": "pci-0000:00:1d.0-usb-0:1.2:1.0",
-                      "seat2": "pci-0000:00:1d.0-usb-0:1.3.1.2:1.0"},
+        "seat_pins": {
+            "seat1": "pci-0000:00:1d.0-usb-0:1.2:1.0",
+            "seat2": "pci-0000:00:1d.0-usb-0:1.3.1.2:1.0",
+        },
         "holders": {},
         "signals": {"seat1": True, "seat2": True},
         "frame_hashes": {"seat1": ["a1", "b2", "c3"], "seat2": ["d4", "e5", "f6"]},
@@ -47,27 +49,31 @@ def test_all_ok_when_nothing_wrong():
 def test_controller_death_beats_device_gone():
     """2026-12-13: xHCI host died, card vanished as collateral. The fix is
     the controller (reboot), not the cable — layer order matters."""
-    report = diagnose(_base_state(
-        controllers=[
-            {"pci": "0000:00:1d.0", "driver": "ehci_hcd", "alive": True},
-            {"pci": "0000:0a:00.0", "driver": "xhci_hcd", "alive": False},
-        ],
-        kernel_lines=[
-            "xhci_hcd 0000:0a:00.0: xHCI host controller not responding, assume dead",
-            "xhci_hcd 0000:0a:00.0: HC died; cleaning up",
-            "usb 2-2: USB disconnect, device number 6",
-            "uvcvideo 2-2:1.1: Failed to set UVC probe control : -110 (exp. 26).",
-        ],
-        usb_devices=[
-            {"port": "1-1.2", "vendor": "534d", "product": "2109"},
-            {"port": "1-1.3.2", "vendor": "1a86", "product": "55d3"},
-        ],
-        cards=[
-            {"pin": "pci-0000:00:1d.0-usb-0:1.2:1.0", "node": "/dev/video0"},
-        ],
-        seat_pins={"seat1": "pci-0000:00:1d.0-usb-0:1.2:1.0",
-                   "seat2": "pci-0000:0a:00.0-usb-0:2:1.0"},
-    ))
+    report = diagnose(
+        _base_state(
+            controllers=[
+                {"pci": "0000:00:1d.0", "driver": "ehci_hcd", "alive": True},
+                {"pci": "0000:0a:00.0", "driver": "xhci_hcd", "alive": False},
+            ],
+            kernel_lines=[
+                "xhci_hcd 0000:0a:00.0: xHCI host controller not responding, assume dead",
+                "xhci_hcd 0000:0a:00.0: HC died; cleaning up",
+                "usb 2-2: USB disconnect, device number 6",
+                "uvcvideo 2-2:1.1: Failed to set UVC probe control : -110 (exp. 26).",
+            ],
+            usb_devices=[
+                {"port": "1-1.2", "vendor": "534d", "product": "2109"},
+                {"port": "1-1.3.2", "vendor": "1a86", "product": "55d3"},
+            ],
+            cards=[
+                {"pin": "pci-0000:00:1d.0-usb-0:1.2:1.0", "node": "/dev/video0"},
+            ],
+            seat_pins={
+                "seat1": "pci-0000:00:1d.0-usb-0:1.2:1.0",
+                "seat2": "pci-0000:0a:00.0-usb-0:2:1.0",
+            },
+        )
+    )
     assert report.verdict == "CONTROLLER_DEAD"
     assert "0a:00.0" in report.detail
     assert report.fix_kind == "host"
@@ -76,58 +82,70 @@ def test_controller_death_beats_device_gone():
 def test_controller_death_is_generic_not_nec_specific():
     """Same shape on a different controller/driver: still CONTROLLER_DEAD,
     never a vendor-named verdict."""
-    report = diagnose(_base_state(
-        controllers=[
-            {"pci": "0000:00:1d.0", "driver": "ehci_hcd", "alive": False},
-        ],
-        kernel_lines=[
-            "ehci_hcd 0000:00:1d.0: host controller not responding, assume dead",
-            "ehci_hcd 0000:00:1d.0: HC died; cleaning up",
-        ],
-        usb_devices=[],
-        cards=[],
-        seat_pins={"seat1": "pci-0000:00:1d.0-usb-0:1.2:1.0"},
-    ))
+    report = diagnose(
+        _base_state(
+            controllers=[
+                {"pci": "0000:00:1d.0", "driver": "ehci_hcd", "alive": False},
+            ],
+            kernel_lines=[
+                "ehci_hcd 0000:00:1d.0: host controller not responding, assume dead",
+                "ehci_hcd 0000:00:1d.0: HC died; cleaning up",
+            ],
+            usb_devices=[],
+            cards=[],
+            seat_pins={"seat1": "pci-0000:00:1d.0-usb-0:1.2:1.0"},
+        )
+    )
     assert report.verdict == "CONTROLLER_DEAD"
     assert "NEC" not in report.detail and "uPD" not in report.detail
 
 
 def test_plain_unplug_is_card_gone_not_controller_dead():
     """Disconnect lines with a living controller: cable/card, not host."""
-    report = diagnose(_base_state(
-        kernel_lines=["usb 2-2: USB disconnect, device number 6"],
-        usb_devices=[
-            {"port": "1-1.2", "vendor": "534d", "product": "2109"},
-            {"port": "1-1.3.2", "vendor": "1a86", "product": "55d3"},
-        ],
-        cards=[
-            {"pin": "pci-0000:00:1d.0-usb-0:1.2:1.0", "node": "/dev/video0"},
-        ],
-        seat_pins={"seat1": "pci-0000:00:1d.0-usb-0:1.2:1.0",
-                   "seat2": "pci-0000:00:1d.0-usb-0:1.3.1.2:1.0"},
-    ))
+    report = diagnose(
+        _base_state(
+            kernel_lines=["usb 2-2: USB disconnect, device number 6"],
+            usb_devices=[
+                {"port": "1-1.2", "vendor": "534d", "product": "2109"},
+                {"port": "1-1.3.2", "vendor": "1a86", "product": "55d3"},
+            ],
+            cards=[
+                {"pin": "pci-0000:00:1d.0-usb-0:1.2:1.0", "node": "/dev/video0"},
+            ],
+            seat_pins={
+                "seat1": "pci-0000:00:1d.0-usb-0:1.2:1.0",
+                "seat2": "pci-0000:00:1d.0-usb-0:1.3.1.2:1.0",
+            },
+        )
+    )
     assert report.verdict == "CARD_GONE"
     assert report.fix_kind == "physical"
 
 
 def test_single_moved_card_is_recoverable():
     """2026-12-14: one stale pin, one unmatched card — deterministic repin."""
-    report = diagnose(_base_state(
-        seat_pins={"seat1": "pci-0000:00:1d.0-usb-0:1.2:1.0",
-                   "seat2": "pci-0000:0a:00.0-usb-0:2:1.0"},
-    ))
+    report = diagnose(
+        _base_state(
+            seat_pins={
+                "seat1": "pci-0000:00:1d.0-usb-0:1.2:1.0",
+                "seat2": "pci-0000:0a:00.0-usb-0:2:1.0",
+            },
+        )
+    )
     assert report.verdict == "PIN_STALE_RECOVERABLE"
     assert report.fix_kind == "config"
     assert "pci-0000:00:1d.0-usb-0:1.3.1.2:1.0" in report.detail
 
 
 def test_two_moved_cards_is_ambiguous():
-    report = diagnose(_base_state(
-        cards=[
-            {"pin": "pci-0000:00:1d.0-usb-0:1.9:1.0", "node": "/dev/video0"},
-            {"pin": "pci-0000:00:1d.0-usb-0:1.9.1.2:1.0", "node": "/dev/video4"},
-        ],
-    ))
+    report = diagnose(
+        _base_state(
+            cards=[
+                {"pin": "pci-0000:00:1d.0-usb-0:1.9:1.0", "node": "/dev/video0"},
+                {"pin": "pci-0000:00:1d.0-usb-0:1.9.1.2:1.0", "node": "/dev/video4"},
+            ],
+        )
+    )
     assert report.verdict == "PIN_STALE_AMBIGUOUS"
     assert report.fix_kind == "human"
 
@@ -148,16 +166,18 @@ def test_dark_signal_is_not_dead_card():
 def test_frozen_frames_differ_from_no_signal():
     """Identical hashes with a working card: stale pump, not dead hardware.
     Yesterday's confusion (taps fine, screen static) must land here."""
-    report = diagnose(_base_state(
-        frame_hashes={"seat1": ["a1", "b2", "c3"],
-                      "seat2": ["zz", "zz", "zz"]},
-    ))
+    report = diagnose(
+        _base_state(
+            frame_hashes={"seat1": ["a1", "b2", "c3"], "seat2": ["zz", "zz", "zz"]},
+        )
+    )
     assert report.verdict == "FROZEN"
     assert report.fix_kind == "host"
 
 
 def test_autosuspend_auto_is_advisory_not_failure():
-    report = diagnose(_base_state(power_controls={"1-1.2": "auto",
-                                                  "1-1.3.1.2": "auto"}))
+    report = diagnose(
+        _base_state(power_controls={"1-1.2": "auto", "1-1.3.1.2": "auto"})
+    )
     assert report.verdict == "POWER_RISK"
     assert report.fix_kind == "host"

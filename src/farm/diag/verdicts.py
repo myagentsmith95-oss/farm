@@ -21,8 +21,10 @@ from typing import Any, TypeVar, cast
 # Generic host-controller death shapes. No vendor strings: any xHCI/EHCI/
 # OHCI/UHCI controller that stops responding matches, whatever sits on it.
 _DEAD_CONTROLLER_RES = (
-    re.compile(r"([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.\d).*"
-               r"(?:not responding, assume dead|HC died)"),
+    re.compile(
+        r"([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.\d).*"
+        r"(?:not responding, assume dead|HC died)"
+    ),
 )
 _DISCONNECT_RE = re.compile(r"usb \S+: USB disconnect")
 
@@ -101,8 +103,7 @@ def _dead_controllers(state: RigState) -> list[str]:
 
 
 def _disconnects(state: RigState) -> list[str]:
-    return sorted({line for line in state.kernel_lines
-                   if _DISCONNECT_RE.search(line)})
+    return sorted({line for line in state.kernel_lines if _DISCONNECT_RE.search(line)})
 
 
 def diagnose(state: RigState) -> Report:
@@ -116,7 +117,7 @@ def diagnose(state: RigState) -> Report:
             detail=f"host controller(s) dead: {', '.join(dead)} ({evidence})",
             fix_kind="host",
             fix="reboot the host (or rebind the controller driver as root); "
-                "no cable or config change can help while it is gone",
+            "no cable or config change can help while it is gone",
         )
 
     by_pin = {c.pin: c for c in state.cards}
@@ -128,8 +129,10 @@ def diagnose(state: RigState) -> Report:
             return Report(
                 verdict="PIN_STALE_RECOVERABLE",
                 layer="pin",
-                detail=(f"seat pin {missing_pins[0]} gone; unmatched card "
-                        f"{unmatched[0].pin} on {unmatched[0].node} fits it"),
+                detail=(
+                    f"seat pin {missing_pins[0]} gone; unmatched card "
+                    f"{unmatched[0].pin} on {unmatched[0].node} fits it"
+                ),
                 fix_kind="config",
                 fix=f"re-pin the seat to {unmatched[0].pin} and restart",
             )
@@ -137,8 +140,10 @@ def diagnose(state: RigState) -> Report:
             return Report(
                 verdict="PIN_STALE_AMBIGUOUS",
                 layer="pin",
-                detail=(f"stale pins {sorted(missing_pins)} vs unmatched cards "
-                        f"{sorted(c.pin for c in unmatched)}: cannot pair"),
+                detail=(
+                    f"stale pins {sorted(missing_pins)} vs unmatched cards "
+                    f"{sorted(c.pin for c in unmatched)}: cannot pair"
+                ),
                 fix_kind="human",
                 fix="identify each seat by its wallpaper, then re-pin by hand",
             )
@@ -146,7 +151,7 @@ def diagnose(state: RigState) -> Report:
             verdict="CARD_GONE",
             layer="device",
             detail="expected card(s) vanished with no replacement: "
-                   f"{sorted(missing_pins)}",
+            f"{sorted(missing_pins)}",
             fix_kind="physical",
             fix="reseat the card and its USB cable; check hub power",
         )
@@ -154,8 +159,9 @@ def diagnose(state: RigState) -> Report:
     for seat, pin in state.seat_pins.items():
         node = by_pin[pin].node if pin in by_pin else None
         holder = state.holders.get(node) if node else None
-        if holder and not (state.console_alive and
-                           f"pid {state.console_pid}" in holder):
+        if holder and not (
+            state.console_alive and f"pid {state.console_pid}" in holder
+        ):
             return Report(
                 verdict="NODE_BUSY",
                 layer="node",
@@ -184,8 +190,9 @@ def diagnose(state: RigState) -> Report:
                 fix="restart the console pump; hardware is fine",
             )
 
-    risky = sorted(port for port, mode in state.power_controls.items()
-                   if mode == "auto")
+    risky = sorted(
+        port for port, mode in state.power_controls.items() if mode == "auto"
+    )
     if risky:
         return Report(
             verdict="POWER_RISK",
@@ -195,7 +202,11 @@ def diagnose(state: RigState) -> Report:
             fix="set power/control=on (udev rule) to stop controller crashes",
         )
 
-    return Report(verdict="ALL_OK", layer="none",
-                  detail="controllers alive, pins match, signals live, "
-                         "frames moving, power pinned",
-                  fix_kind="none", fix="nothing to do")
+    return Report(
+        verdict="ALL_OK",
+        layer="none",
+        detail="controllers alive, pins match, signals live, "
+        "frames moving, power pinned",
+        fix_kind="none",
+        fix="nothing to do",
+    )
