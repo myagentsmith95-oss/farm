@@ -155,13 +155,18 @@ def gather(seats_file: str, console_url: str, samples: int, interval_s: float) -
         if card is not None:
             nodes[seat_id] = card.video_dev
     direct = None
-    if _console_is_up(console_url):
+    console_up = _console_is_up(console_url)
+    if console_up:
         read = console_reader(console_url)
         sample_seats = list(pins)
+        # The console legitimately holds every node it serves; only a
+        # down console can have stale holders worth naming.
+        holders: dict[str, str] = {}
     else:
         direct = DirectReader(nodes)
         read = direct
         sample_seats = list(nodes)
+        holders = collectors.video_holders("/proc", [c.video_dev for c in cards])
     try:
         hashes, signals = collectors.sample_frames(
             read, sample_seats, n=samples, interval_s=interval_s
@@ -178,7 +183,7 @@ def gather(seats_file: str, console_url: str, samples: int, interval_s: float) -
         "kernel_lines": collectors.kernel_usb_lines(_SubprocessRunner()),
         "cards": [{"pin": card.by_path, "node": card.video_dev} for card in cards],
         "seat_pins": pins,
-        "holders": collectors.video_holders("/proc", [c.video_dev for c in cards]),
+        "holders": holders,
         "signals": signals,
         "frame_hashes": hashes,
         "power_controls": collectors.usb_power_states(),
