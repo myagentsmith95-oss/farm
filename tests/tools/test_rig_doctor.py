@@ -52,6 +52,22 @@ def test_format_report_names_verdict_and_fix() -> None:
     assert "reseat" in text
 
 
+def test_format_cards_lists_pins_nodes_and_seats() -> None:
+    text = rig_doctor.format_cards(
+        _collected(
+            cards=[{"pin": "pci-0000:00:1d.0-usb-0:1.2:1.0", "node": "/dev/video0"}],
+            seat_pins={
+                "seat1": "pci-0000:00:1d.0-usb-0:1.2:1.0",
+                "seat2": "pci-0000:00:1d.0-usb-0:1.9:1.0",
+            },
+        )
+    )
+    assert "/dev/video0" in text
+    assert "pci-0000:00:1d.0-usb-0:1.2:1.0" in text
+    assert "seat1" in text
+    assert "missing" in text
+
+
 def test_exit_code_matches_verdict() -> None:
     assert rig_doctor.exit_for("ALL_OK") == 0
     assert rig_doctor.exit_for("POWER_RISK") == 0
