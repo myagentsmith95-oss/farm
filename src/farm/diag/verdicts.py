@@ -168,7 +168,9 @@ def diagnose(state: RigState) -> Report:
             layer="signal",
             detail=f"card opens but no HDMI on seat(s): {', '.join(dark)}",
             fix_kind="physical",
-            fix="check HDMI both ends, wake the phone, confirm wireless debugging",
+            fix="look at the phone screen first; confirm with ffplay on the "
+            "card node (see card list above); then check HDMI both ends, "
+            "wake the phone, confirm wireless debugging",
         )
 
     for seat, hashes in state.frame_hashes.items():

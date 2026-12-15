@@ -58,6 +58,24 @@ def format_report(report: Report) -> str:
     return "\n".join(lines)
 
 
+def format_cards(collected: dict) -> str:
+    """The v4l2-ctl --list-devices view: pin key -> node, per seat pin."""
+    pins = collected.get("seat_pins", {})
+    by_pin = {card["pin"]: card["node"] for card in collected.get("cards", [])}
+    seat_of = {}
+    for seat, pin in pins.items():
+        seat_of.setdefault(pin, []).append(seat)
+    lines = ["cards:"]
+    for card in collected.get("cards", []):
+        pin, node = card["pin"], card["node"]
+        seats = ", ".join(seat_of.get(pin, ["-"]))
+        lines.append(f"  {node}  {pin}  seats: {seats}")
+    for seat, pin in pins.items():
+        if pin not in by_pin:
+            lines.append(f"  -  {pin}  seats: {seat}  (missing)")
+    return "\n".join(lines)
+
+
 class _SubprocessRunner:
     def run(self, argv: list[str], timeout_s: float) -> tuple[int, bytes, bytes]:
         try:
@@ -190,6 +208,7 @@ def main(argv: list[str] | None = None) -> int:
         return repin_main(args.seats_file, args.apply)
     collected = gather(args.seats_file, args.console, args.samples, args.interval)
     report = check(collected)
+    print(format_cards(collected))
     print(format_report(report))
     return exit_for(report.verdict)
 
