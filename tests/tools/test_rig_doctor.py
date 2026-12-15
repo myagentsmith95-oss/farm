@@ -70,3 +70,24 @@ def test_direct_reader_reports_unopenable_as_dark() -> None:
     with pytest.raises(StaleFrame):
         reader("seat2")
     reader.close()
+
+
+def test_direct_reader_reports_unreadable_as_dark() -> None:
+    from farm.contracts.errors import CaptureError, StaleFrame
+
+    class Dead:
+        def start(self) -> None:
+            return None
+
+        def refresh(self):
+            raise CaptureError("capture read failed")
+
+        def close(self) -> None:
+            return None
+
+    reader = rig_doctor.DirectReader(
+        {"seat2": "/dev/video4"}, opener=lambda node: Dead()
+    )
+    with pytest.raises(StaleFrame):
+        reader("seat2")
+    reader.close()
