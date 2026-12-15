@@ -89,26 +89,35 @@ def test_video_holders_names_pid_and_comm() -> None:
 
 
 def _fake_read_factory(pages: dict[str, list]) -> object:
+    from farm.contracts.frame import Frame, FrameSource
+
     class Reader:
         def __init__(self) -> None:
             self.calls: list[str] = []
 
-        def __call__(self, seat: str) -> bytes:
+        def __call__(self, seat: str):
             self.calls.append(seat)
             page = pages[seat].pop(0)
             if isinstance(page, Exception):
                 raise page
-            return page
+            data, ns = page
+            return Frame(
+                width=2,
+                height=2,
+                captured_ns=ns,
+                source=FrameSource.UVC,
+                data=data,
+            )
 
     return Reader()
 
 
-def test_sample_frames_hashes_and_signals() -> None:
+def test_sample_frames_hashes_times_and_signals() -> None:
     from farm.contracts.errors import StaleFrame
 
     reader = _fake_read_factory(
         {
-            "seat1": [b"a", b"b", b"c"],
+            "seat1": [(b"a", 10), (b"b", 20), (b"c", 30)],
             "seat2": [
                 StaleFrame("no HDMI signal"),
                 StaleFrame("no HDMI signal"),
@@ -116,7 +125,7 @@ def test_sample_frames_hashes_and_signals() -> None:
             ],
         }
     )
-    hashes, signals = collectors.sample_frames(
+    hashes, signals, times = collectors.sample_frames(
         reader, ["seat1", "seat2"], n=3, interval_s=0
     )
     assert signals == {"seat1": True, "seat2": False}
@@ -124,6 +133,8 @@ def test_sample_frames_hashes_and_signals() -> None:
         hashlib.sha256(x).hexdigest() for x in (b"a", b"b", b"c")
     ]
     assert hashes["seat2"] == []
+    assert times["seat1"] == [10, 20, 30]
+    assert times["seat2"] == []
 
 
 def test_collected_pieces_feed_diagnose() -> None:

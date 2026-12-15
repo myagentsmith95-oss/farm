@@ -65,6 +65,7 @@ class RigState:
     holders: dict[str, str] = field(default_factory=dict)
     signals: dict[str, bool] = field(default_factory=dict)
     frame_hashes: dict[str, list[str]] = field(default_factory=dict)
+    frame_times: dict[str, list[int]] = field(default_factory=dict)
     power_controls: dict[str, str] = field(default_factory=dict)
     console_alive: bool = False
     console_pid: int | None = None
@@ -174,11 +175,13 @@ def diagnose(state: RigState) -> Report:
         )
 
     for seat, hashes in state.frame_hashes.items():
-        if len(hashes) > 1 and len(set(hashes)) == 1:
+        times = state.frame_times.get(seat, [])
+        if len(hashes) > 1 and len(set(hashes)) == 1 and len(set(times)) <= 1:
             return Report(
                 verdict="FROZEN",
                 layer="freshness",
-                detail=f"seat {seat}: {len(hashes)} identical frames, card alive",
+                detail=f"seat {seat}: {len(hashes)} identical frames at "
+                f"identical capture times, card alive",
                 fix_kind="host",
                 fix="restart the console pump; hardware is fine",
             )
