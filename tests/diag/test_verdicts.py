@@ -161,6 +161,19 @@ def test_frozen_frames_differ_from_no_signal():
     assert report.fix_kind == "host"
 
 
+def test_static_screen_with_advancing_time_is_not_frozen():
+    """Identical pixels but new captures arriving: a still screen (lock
+    screen, idle home), not a stuck pump. This false positive fired live
+    on 2026-12-15."""
+    report = diagnose(
+        _base_state(
+            frame_hashes={"seat1": ["a1", "b2", "c3"], "seat2": ["zz", "zz", "zz"]},
+            frame_times={"seat1": [10, 20, 30], "seat2": [11, 21, 31]},
+        )
+    )
+    assert report.verdict == "ALL_OK"
+
+
 def test_autosuspend_auto_is_advisory_not_failure():
     report = diagnose(
         _base_state(power_controls={"1-1.2": "auto", "1-1.3.1.2": "auto"})

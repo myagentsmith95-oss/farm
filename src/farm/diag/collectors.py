@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Protocol
 
 from farm.contracts.errors import StaleFrame
+from farm.contracts.frame import Frame
 from farm.diag.verdicts import Controller
 
 
@@ -113,23 +114,30 @@ def video_holders(proc_root: str | Path, nodes: list[str]) -> dict[str, str]:
 
 
 def sample_frames(
-    read: Callable[[str], bytes], seats: list[str], n: int = 3, interval_s: float = 1.0
-) -> tuple[dict[str, list[str]], dict[str, bool]]:
-    """Hash n frames per seat; a StaleFrame read means no signal."""
+    read: Callable[[str], Frame], seats: list[str], n: int = 3, interval_s: float = 1.0
+) -> tuple[dict[str, list[str]], dict[str, bool], dict[str, list[int]]]:
+    """Hash n frames per seat plus their capture times; a StaleFrame read
+    means no signal. Identical pixels with advancing times is a static
+    screen, not a frozen pump — space samples wider than the pump's idle
+    period so a stuck pump cannot hide behind its cache."""
     hashes: dict[str, list[str]] = {}
     signals: dict[str, bool] = {}
+    times: dict[str, list[int]] = {}
     for seat in seats:
         seat_hashes = []
+        seat_times = []
         live = True
         for i in range(n):
             try:
-                data = read(seat)
+                frame = read(seat)
             except StaleFrame:
                 live = False
                 break
-            seat_hashes.append(hashlib.sha256(data).hexdigest())
+            seat_hashes.append(hashlib.sha256(frame.data).hexdigest())
+            seat_times.append(frame.captured_ns)
             if i < n - 1 and interval_s > 0:
                 time.sleep(interval_s)
         hashes[seat] = seat_hashes
         signals[seat] = live and bool(seat_hashes)
-    return hashes, signals
+        times[seat] = seat_times
+    return hashes, signals, times

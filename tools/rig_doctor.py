@@ -86,8 +86,8 @@ class _SubprocessRunner:
 
 
 def console_reader(base_url: str):
-    def read(seat: str) -> bytes:
-        return fetch_frame(base_url, seat).data
+    def read(seat: str):
+        return fetch_frame(base_url, seat)
 
     return read
 
@@ -112,11 +112,11 @@ class DirectReader:
             except Exception as exc:  # noqa: BLE001 - reported, not raised
                 self._errors[seat] = f"{type(exc).__name__}: {exc}"
 
-    def __call__(self, seat: str) -> bytes:
+    def __call__(self, seat: str):
         if seat in self._errors:
             raise StaleFrame(f"no HDMI signal ({self._errors[seat]})")
         try:
-            return self._sources[seat].refresh().data
+            return self._sources[seat].refresh()
         except CaptureError as exc:
             raise StaleFrame(f"no HDMI signal ({exc})") from exc
 
@@ -168,7 +168,7 @@ def gather(seats_file: str, console_url: str, samples: int, interval_s: float) -
         sample_seats = list(nodes)
         holders = collectors.video_holders("/proc", [c.video_dev for c in cards])
     try:
-        hashes, signals = collectors.sample_frames(
+        hashes, signals, times = collectors.sample_frames(
             read, sample_seats, n=samples, interval_s=interval_s
         )
     finally:
@@ -178,6 +178,7 @@ def gather(seats_file: str, console_url: str, samples: int, interval_s: float) -
     for seat_id in pins:
         hashes.setdefault(seat_id, [])
         signals.setdefault(seat_id, False)
+        times.setdefault(seat_id, [])
     collected = {
         "controllers": collectors.pci_usb_controllers(),
         "kernel_lines": collectors.kernel_usb_lines(_SubprocessRunner()),
@@ -186,6 +187,7 @@ def gather(seats_file: str, console_url: str, samples: int, interval_s: float) -
         "holders": holders,
         "signals": signals,
         "frame_hashes": hashes,
+        "frame_times": times,
         "power_controls": collectors.usb_power_states(),
     }
     return collected
@@ -196,7 +198,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seats-file", default="seats/rig.yaml")
     parser.add_argument("--console", default="http://127.0.0.1:8000")
     parser.add_argument("--samples", type=int, default=3)
-    parser.add_argument("--interval", type=float, default=1.0)
+    parser.add_argument(
+        "--interval",
+        type=float,
+        default=2.0,
+        help="seconds between samples; keep above the pump idle period so "
+        "a static screen cannot read as frozen",
+    )
     parser.add_argument(
         "--repin",
         action="store_true",
