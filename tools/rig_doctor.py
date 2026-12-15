@@ -21,7 +21,7 @@ from typing import Any
 from farm.adapters.console_frames import fetch_frame
 from farm.adapters.udev import enumerate_capture_cards
 from farm.adapters.uvc_cv2 import UvcCaptureSource
-from farm.contracts.errors import StaleFrame
+from farm.contracts.errors import CaptureError, StaleFrame
 from farm.diag import collectors
 from farm.diag.repin import apply_repin, plan_repin
 from farm.diag.verdicts import Card, Report, RigState, diagnose
@@ -97,7 +97,10 @@ class DirectReader:
     def __call__(self, seat: str) -> bytes:
         if seat in self._errors:
             raise StaleFrame(f"no HDMI signal ({self._errors[seat]})")
-        return self._sources[seat].refresh().data
+        try:
+            return self._sources[seat].refresh().data
+        except CaptureError as exc:
+            raise StaleFrame(f"no HDMI signal ({exc})") from exc
 
     def close(self) -> None:
         for source in self._sources.values():
