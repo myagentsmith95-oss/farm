@@ -1,5 +1,7 @@
 """rig_doctor check: composition of collected facts into one verdict."""
 
+import pytest
+
 from tools import rig_doctor
 
 
@@ -56,3 +58,15 @@ def test_exit_code_matches_verdict() -> None:
     assert rig_doctor.exit_for("NO_SIGNAL") == 1
     assert rig_doctor.exit_for("CONTROLLER_DEAD") == 1
     assert rig_doctor.exit_for("PIN_STALE_RECOVERABLE") == 1
+
+
+def test_direct_reader_reports_unopenable_as_dark() -> None:
+    from farm.contracts.errors import StaleFrame
+
+    def fail(node: str):
+        raise OSError(16, "Device or resource busy")
+
+    reader = rig_doctor.DirectReader({"seat2": "/dev/video4"}, opener=fail)
+    with pytest.raises(StaleFrame):
+        reader("seat2")
+    reader.close()

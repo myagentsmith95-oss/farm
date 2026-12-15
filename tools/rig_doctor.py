@@ -2,10 +2,12 @@
 """Rig doctor: one verdict for the farm's USB/video health.
 
 `check` composes evidence collectors into farm.diag.verdicts.diagnose and
-prints the single failed layer plus its fix. Read-only by default: the
-only writers are a future --repin step, never this one. Phones are never
-touched; frame evidence comes from the console API when it is up, or from
-brief direct opens when it is down (which is exactly when you need this).
+prints the single failed layer plus its fix. Read-only by default.
+`--repin` plans a video_dev rewrite from the live card set (dry run);
+`--repin --apply` writes it, but only for single-card moves — anything
+else exits 1 for human disambiguation. Phones are never touched; frame
+evidence comes from the console API when it is up, or from brief direct
+opens when it is down (which is exactly when you need this).
 """
 
 from __future__ import annotations
@@ -19,14 +21,26 @@ from typing import Any
 from farm.adapters.console_frames import fetch_frame
 from farm.adapters.udev import enumerate_capture_cards
 from farm.adapters.uvc_cv2 import UvcCaptureSource
+from farm.contracts.errors import StaleFrame
 from farm.diag import collectors
-from farm.diag.verdicts import Report, RigState, diagnose
+from farm.diag.repin import apply_repin, plan_repin
+from farm.diag.verdicts import Card, Report, RigState, diagnose
 from farm.registry.seat_config import load_seats_file
 
 
 def check(collected: dict) -> Report:
     """Pure composition: collected facts in, one verdict out."""
     return diagnose(RigState(**collected))
+
+
+def plan_repin_live(seats_file: str):
+    """Plan a pin rewrite from the live card set. Pure apart from reads."""
+    pins = {seat.device_id: seat.video_dev for seat in load_seats_file(seats_file)}
+    cards = [
+        Card(pin=card.by_path, node=card.video_dev)
+        for card in enumerate_capture_cards()
+    ]
+    return plan_repin(pins, cards)
 
 
 def exit_for(verdict: str) -> int:
@@ -61,16 +75,28 @@ def console_reader(base_url: str):
 
 
 class DirectReader:
-    """Brief direct opens, one per seat; for when the console is down."""
+    """Brief direct opens, one per seat; for when the console is down.
 
-    def __init__(self, seat_nodes: dict[str, str]) -> None:
+    A node that will not open (held by ffplay, unplugged mid-check)
+    reads as dark rather than crashing the whole check; the holders
+    scan names the holder when there is one.
+    """
+
+    def __init__(self, seat_nodes: dict[str, str], opener=None) -> None:
+        open_source = opener or UvcCaptureSource
         self._sources = {}
+        self._errors = {}
         for seat, node in seat_nodes.items():
-            source = UvcCaptureSource(node)
-            source.start()
-            self._sources[seat] = source
+            try:
+                source = open_source(node)
+                source.start()
+                self._sources[seat] = source
+            except Exception as exc:  # noqa: BLE001 - reported, not raised
+                self._errors[seat] = f"{type(exc).__name__}: {exc}"
 
     def __call__(self, seat: str) -> bytes:
+        if seat in self._errors:
+            raise StaleFrame(f"no HDMI signal ({self._errors[seat]})")
         return self._sources[seat].refresh().data
 
     def close(self) -> None:
@@ -145,11 +171,41 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--console", default="http://127.0.0.1:8000")
     parser.add_argument("--samples", type=int, default=3)
     parser.add_argument("--interval", type=float, default=1.0)
+    parser.add_argument(
+        "--repin",
+        action="store_true",
+        help="plan a video_dev rewrite from live cards (dry run unless --apply)",
+    )
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="with --repin: write the plan to the seats file; "
+        "only single-card moves apply, else exit 1",
+    )
     args = parser.parse_args(argv)
+    if args.repin:
+        return repin_main(args.seats_file, args.apply)
     collected = gather(args.seats_file, args.console, args.samples, args.interval)
     report = check(collected)
     print(format_report(report))
     return exit_for(report.verdict)
+
+
+def repin_main(seats_file: str, apply: bool) -> int:
+    plan = plan_repin_live(seats_file)
+    print(f"action: {plan.action}")
+    print(f"detail: {plan.detail}")
+    for seat, pin in plan.changes.items():
+        print(f"  {seat} -> {pin}")
+    if not apply:
+        print("(dry run; pass --apply to write)")
+        return 0
+    if plan.action != "apply":
+        print("refusing to write: human disambiguation needed first")
+        return 1
+    apply_repin(seats_file, plan)
+    print("wrote seats file; restart the console to take effect")
+    return 0
 
 
 if __name__ == "__main__":
