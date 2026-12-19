@@ -46,7 +46,74 @@ class TemplateTarget:
     library_dir: Path | None = None
 
 
-Target = TemplateTarget
+@dataclass(frozen=True)
+class TextTarget:
+    """Visible text on screen (OCR), located by query text."""
+
+    query: str
+    mode: str = "contains"  # contains | exact | regex
+    threshold: float = 0.3
+    region: tuple[float, float, float, float] | None = None
+
+    def __post_init__(self) -> None:
+        if self.mode not in ("contains", "exact", "regex"):
+            raise ValueError(f"unknown text mode: {self.mode!r}")
+
+
+@dataclass(frozen=True)
+class FeatureTarget:
+    """Feature-match template (rotation/scale tolerant, bundle image file)."""
+
+    template: str
+    detector: str = "SIFT"
+    count: int = 4
+    ratio: float = 0.6
+    region: tuple[float, float, float, float] | None = None
+
+
+@dataclass(frozen=True)
+class ColorTarget:
+    """Color-range match (e.g. HSV method=40) with count/connected options."""
+
+    lower: tuple[tuple[int, ...], ...]
+    upper: tuple[tuple[int, ...], ...]
+    method: int = 4
+    count: int = 1
+    connected: bool = False
+    region: tuple[float, float, float, float] | None = None
+
+
+@dataclass(frozen=True)
+class AllOfTarget:
+    """All child recognizers must hit (Maa And)."""
+
+    children: tuple["Target", ...]
+    box_index: int = 0
+
+    def __post_init__(self) -> None:
+        if not self.children:
+            raise ValueError("AllOfTarget needs at least one child")
+
+
+@dataclass(frozen=True)
+class AnyOfTarget:
+    """First matching child recognizer wins (Maa Or)."""
+
+    children: tuple["Target", ...]
+
+    def __post_init__(self) -> None:
+        if not self.children:
+            raise ValueError("AnyOfTarget needs at least one child")
+
+
+Target = (
+    TemplateTarget
+    | TextTarget
+    | FeatureTarget
+    | ColorTarget
+    | AllOfTarget
+    | AnyOfTarget
+)
 
 
 @dataclass(frozen=True)
@@ -173,13 +240,28 @@ class OpenCVTemplateEngine:
 class Recognition:
     """One interface over recognition targets and engine adapters."""
 
-    def __init__(self, engine: Engine | None = None) -> None:
-        self._engine: Engine = engine or OpenCVTemplateEngine()
+    def __init__(
+        self, engine: Engine | None = None, remote_engine: Engine | None = None
+    ) -> None:
+        self._local: Engine = engine or OpenCVTemplateEngine()
+        self._remote = remote_engine
 
     def resolve(self, target: Target, frame: FrameImage) -> list[Detection]:
-        if not isinstance(target, TemplateTarget):
-            raise UnsupportedTarget(f"unsupported target: {type(target).__name__}")
-        return self._engine.resolve(target, frame)
+        if isinstance(target, TemplateTarget):
+            return self._local.resolve(target, frame)
+        if self._remote is None:
+            raise RecognitionUnavailable(
+                f"no engine for target {type(target).__name__}"
+            )
+        return self._remote.resolve(target, frame)
 
     def health(self) -> RecognitionHealth:
-        return self._engine.health()
+        local = self._local.health()
+        if self._remote is None:
+            return local
+        remote = self._remote.health()
+        return RecognitionHealth(
+            available=local.available and remote.available,
+            engine=f"{local.engine}+{remote.engine}",
+            detail=f"{local.detail}; {remote.detail}",
+        )

@@ -161,7 +161,9 @@ def test_slow_subscriber_does_not_block_pump():
         # Fixed sleeps make this a race on loaded machines; poll for the
         # liveness the test actually asserts: the pump keeps producing.
         deadline = time.monotonic() + 2.0
-        while stream.frames_sent <= 2 and time.monotonic() < deadline:
+        while (
+            stream.frames_sent <= 2 or stream.dropped == 0
+        ) and time.monotonic() < deadline:
             time.sleep(0.01)
         assert stream.frames_sent > 2
         assert stream.dropped > 0
