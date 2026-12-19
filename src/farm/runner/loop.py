@@ -17,17 +17,20 @@ from pathlib import Path
 
 import numpy as np
 
-from farm.vision.find import ICONS_DIR, LIBRARY_DIR, find_button, find_icon
 from farm.vision.frames import FrameView
+from farm.vision.recognition import FrameImage, Recognition, TemplateTarget
 
 Fetch = Callable[[], tuple[np.ndarray, FrameView]]
 Tap = Callable[[float, float], None]
 Sleep = Callable[[float], None]
 
 _DEFAULT_MIN_CHANGE = 8.0
+_RECOGNITION = Recognition()
 
 
-def images_differ(before: np.ndarray, after: np.ndarray, min_change: float = _DEFAULT_MIN_CHANGE) -> bool:
+def images_differ(
+    before: np.ndarray, after: np.ndarray, min_change: float = _DEFAULT_MIN_CHANGE
+) -> bool:
     """Mean absolute per-pixel difference above floor.
 
     Same-screen re-reads (JPEG shimmer, clock) meter low single digits;
@@ -35,7 +38,10 @@ def images_differ(before: np.ndarray, after: np.ndarray, min_change: float = _DE
     """
     if before.shape != after.shape:
         return True
-    return float(np.abs(before.astype(np.int32) - after.astype(np.int32)).mean()) >= min_change
+    return (
+        float(np.abs(before.astype(np.int32) - after.astype(np.int32)).mean())
+        >= min_change
+    )
 
 
 def expect_present(
@@ -52,19 +58,19 @@ def expect_present(
     instead of squinting. Below threshold (or variance floor) reports a
     clean miss with score 0.0 — never a guess.
     """
-    if library == "icons":
-        hit = find_icon(
-            frame_gray, name, threshold=threshold, region=region,
-            library_dir=library_dir or ICONS_DIR,
-        )
-    else:
-        hit = find_button(
-            frame_gray, name, threshold=threshold, region=region,
-            library_dir=library_dir or LIBRARY_DIR,
-        )
-    if hit is None:
+    hits = _RECOGNITION.resolve(
+        TemplateTarget(
+            name=name,
+            library=library,
+            threshold=threshold,
+            region=region,
+            library_dir=library_dir,
+        ),
+        FrameImage.from_gray(frame_gray),
+    )
+    if not hits:
         return {"present": False, "score": 0.0}
-    return {"present": True, "score": float(hit["score"])}
+    return {"present": True, "score": float(hits[0].score)}
 
 
 def expect_absent(
@@ -77,8 +83,12 @@ def expect_absent(
 ) -> dict[str, bool]:
     """The inverse gate: {absent}. A flow proceeds past a dialog only here."""
     present = expect_present(
-        frame_gray, name, library=library, threshold=threshold,
-        region=region, library_dir=library_dir,
+        frame_gray,
+        name,
+        library=library,
+        threshold=threshold,
+        region=region,
+        library_dir=library_dir,
     )
     return {"absent": not present["present"]}
 
@@ -115,29 +125,47 @@ def closed_tap(
     attempts = 0
     for _ in range(max(1, tries)):
         gray, view = fetch()
-        hit = find_button(
-            gray, button, threshold=threshold, region=region,
-            library_dir=library_dir or LIBRARY_DIR,
+        hits = _RECOGNITION.resolve(
+            TemplateTarget(
+                name=button,
+                library="buttons",
+                threshold=threshold,
+                region=region,
+                library_dir=library_dir,
+            ),
+            FrameImage.from_gray(gray, view),
         )
-        if hit is None:
+        if not hits:
             return {
-                "ok": False, "tries": attempts, "score": last_score,
-                "dx": last_dx, "dy": last_dy, "changed": False,
+                "ok": False,
+                "tries": attempts,
+                "score": last_score,
+                "dx": last_dx,
+                "dy": last_dy,
+                "changed": False,
             }
         attempts += 1
-        last_score = float(hit["score"])
-        fx, fy = float(hit["cx"]), float(hit["cy"])
-        last_dx, last_dy = view.full_to_display(fx, fy)
+        hit = hits[0]
+        last_score = float(hit.score)
+        last_dx, last_dy = hit.center_display(view)
         tap_display(last_dx, last_dy)
         wait(settle_s)
         gray2, _ = fetch()
         changed = images_differ(gray, gray2)
         if changed:
             return {
-                "ok": True, "tries": attempts, "score": last_score,
-                "dx": last_dx, "dy": last_dy, "changed": True,
+                "ok": True,
+                "tries": attempts,
+                "score": last_score,
+                "dx": last_dx,
+                "dy": last_dy,
+                "changed": True,
             }
     return {
-        "ok": False, "tries": attempts, "score": last_score,
-        "dx": last_dx, "dy": last_dy, "changed": False,
+        "ok": False,
+        "tries": attempts,
+        "score": last_score,
+        "dx": last_dx,
+        "dy": last_dy,
+        "changed": False,
     }
