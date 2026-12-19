@@ -106,6 +106,16 @@ on port 8000:
   With the console service plus the rig-doctor timer, a reboot leaves the
   console running and the watchdog alerting if anything is wrong.
 
+**Seat visual identity (HDMI-only)**: `rig.yaml` carries an optional
+`visual_id` per seat — expected dominant screen hue (circular mean over
+saturated phone pixels, OpenCV 0..179), tolerance and minimum saturation
+fraction. `rig_doctor` measures it from the current HDMI frame and reports
+`IDENTITY_MISMATCH` when a seat shows the other phone's wallpaper (e.g.
+seat-1 hue ~11 orange vs seat-2 ~159 dark red), which catches crossed HDMI
+cables on boot, after recovery and on every watchdog tick. Unmeasurable
+frames (app open, dark, unsupported) are unknown — fail-open; ADB is only a
+confirmation fallback when the screen cannot answer.
+
 **USB autosuspend**: the NEC USB3 controller died on 2026-12-13 (xHCI host
 controller not responding). The kernel parameter `usbcore.autosuspend=-1` is
 set in GRUB (`/etc/default/grub`, `update-grub`); per-device

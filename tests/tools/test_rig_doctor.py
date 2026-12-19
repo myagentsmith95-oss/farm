@@ -69,6 +69,45 @@ def test_check_console_down() -> None:
     assert report.verdict == "CONSOLE_DOWN"
 
 
+def test_check_identities_flags_swapped_seat() -> None:
+    import cv2
+    import numpy as np
+
+    from farm.contracts.frame import Frame, FrameSource
+    from farm.registry.seat_config import SeatConfig, VisualId
+
+    hsv = np.zeros((40, 40, 3), dtype=np.uint8)
+    hsv[:, :] = (14, 200, 200)  # orange-looking frame
+    ok, data = cv2.imencode(".jpg", hsv)
+    assert ok
+    frame = Frame(
+        width=40,
+        height=40,
+        captured_ns=1,
+        source=FrameSource.UVC,
+        data=data.tobytes(),
+    )
+    seats = [
+        SeatConfig(
+            device_id="seat1",
+            input_modes=["hid"],
+            video_dev="p1",
+            board_serial="b1",
+            visual_id=VisualId(hue=14),
+        ),
+        SeatConfig(
+            device_id="seat2",
+            input_modes=["hid"],
+            video_dev="p2",
+            board_serial="b2",
+            visual_id=VisualId(hue=159),
+        ),
+    ]
+    mismatches = rig_doctor.check_identities(seats, {"seat1": frame, "seat2": frame})
+    assert "seat2" in mismatches
+    assert "seat1" not in mismatches
+
+
 def test_format_cards_lists_pins_nodes_and_seats() -> None:
     text = rig_doctor.format_cards(
         _collected(

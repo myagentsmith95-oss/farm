@@ -66,6 +66,7 @@ class RigState:
     signals: dict[str, bool] = field(default_factory=dict)
     frame_hashes: dict[str, list[str]] = field(default_factory=dict)
     frame_times: dict[str, list[int]] = field(default_factory=dict)
+    identity_mismatches: dict[str, str] = field(default_factory=dict)
     power_controls: dict[str, str] = field(default_factory=dict)
     power_delays_ms: dict[str, int] = field(default_factory=dict)
     usbcore_autosuspend: int | None = None
@@ -184,6 +185,20 @@ def diagnose(state: RigState) -> Report:
             fix="look at the phone screen first; confirm with ffplay on the "
             "card node (see card list above); then check HDMI both ends, "
             "wake the phone, confirm wireless debugging",
+        )
+
+    if state.identity_mismatches:
+        detail = "; ".join(
+            f"seat {seat}: {why}"
+            for seat, why in sorted(state.identity_mismatches.items())
+        )
+        return Report(
+            verdict="IDENTITY_MISMATCH",
+            layer="identity",
+            detail=detail,
+            fix_kind="physical",
+            fix="seat screens do not match their configured visual_id; "
+            "check the HDMI/phone mapping, then re-pin or update visual_id",
         )
 
     for seat, hashes in state.frame_hashes.items():

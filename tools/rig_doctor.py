@@ -17,14 +17,15 @@ import json
 import os
 import subprocess
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from farm.adapters.console_frames import fetch_frame
 from farm.adapters.udev import enumerate_capture_cards
 from farm.adapters.uvc_cv2 import UvcCaptureSource
 from farm.contracts.errors import CaptureError, StaleFrame
-from farm.diag import collectors
+from farm.contracts.frame import Frame
+from farm.diag import collectors, visual_id
 from farm.diag.repin import apply_repin, plan_repin
 from farm.diag.verdicts import Card, Report, RigState, diagnose
 from farm.registry.seat_config import load_seats_file
@@ -151,6 +152,27 @@ def _match_card(key: str, cards: Sequence[Any]) -> Any | None:
     return hits[0] if len(hits) == 1 else None
 
 
+def check_identities(seats: Any, frames: Mapping[str, Frame]) -> dict[str, str]:
+    """Compare each seat's HDMI frame with its configured visual_id."""
+    mismatches: dict[str, str] = {}
+    for seat in seats:
+        expected = getattr(seat, "visual_id", None)
+        if expected is None:
+            continue
+        frame = frames.get(seat.device_id)
+        if frame is None:
+            continue
+        observed = visual_id.measure_visual_id(frame.data, frame.area)
+        result = visual_id.check_visual_id(
+            expected.hue, expected.hue_tolerance, expected.sat_min, observed
+        )
+        if result == "mismatch" and observed is not None:
+            mismatches[seat.device_id] = (
+                f"hue {observed.hue:.0f} vs expected {expected.hue:.0f}"
+            )
+    return mismatches
+
+
 def _console_is_up(base_url: str) -> bool:
     try:
         with urllib.request.urlopen(base_url + "/api/seats", timeout=3) as response:
@@ -184,10 +206,17 @@ def gather(seats_file: str, console_url: str, samples: int, interval_s: float) -
         holders = collectors.video_holders(
             "/proc", [c.video_dev for c in cards], exclude_pid=os.getpid()
         )
+    frames: dict[str, Frame] = {}
     try:
         hashes, signals, times = collectors.sample_frames(
             read, sample_seats, n=samples, interval_s=interval_s
         )
+        for seat_id in sample_seats:
+            if signals.get(seat_id):
+                try:
+                    frames[seat_id] = read(seat_id)
+                except Exception:  # noqa: BLE001 - missing frame is unknown
+                    pass
     finally:
         if direct is not None:
             direct.close()
@@ -205,6 +234,7 @@ def gather(seats_file: str, console_url: str, samples: int, interval_s: float) -
         "signals": signals,
         "frame_hashes": hashes,
         "frame_times": times,
+        "identity_mismatches": check_identities(seats, frames),
         "power_controls": collectors.usb_power_states(),
         "power_delays_ms": collectors.usb_power_delays(),
         "usbcore_autosuspend": collectors.usbcore_autosuspend(),

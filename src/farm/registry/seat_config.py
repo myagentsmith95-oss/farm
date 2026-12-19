@@ -42,6 +42,14 @@ class TouchComp(_Model):
         return self
 
 
+class VisualId(_Model):
+    """Expected screen identity from the HDMI frame (no ADB/serial)."""
+
+    hue: Annotated[float, Field(ge=0, lt=180)]
+    hue_tolerance: Annotated[float, Field(gt=0, le=90)] = 20.0
+    sat_min: Annotated[float, Field(gt=0, le=1)] = 0.5
+
+
 class SeatConfig(_Model):
     """One seat. Hardware refs are by-id/serial strings (never videoN)."""
 
@@ -56,6 +64,7 @@ class SeatConfig(_Model):
     touch_comp: TouchComp | None = None
     display_w: Annotated[int, Field(gt=0)] | None = None
     display_h: Annotated[int, Field(gt=0)] | None = None
+    visual_id: VisualId | None = None
 
     @model_validator(mode="after")
     def _hardware_covers_modes(self) -> "SeatConfig":
