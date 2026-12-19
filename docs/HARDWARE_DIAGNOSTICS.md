@@ -120,6 +120,13 @@ the seat's board from `rig.yaml` and re-handshakes/re-sends RES. `--dry-run`
 shows the normalized action without touching the board; `--verify-change`
 fails if the frame did not change after the action.
 
+**Recognition seam**: `farm.vision.recognition.Recognition` is the one
+caller-facing recognition interface — `resolve(TemplateTarget(...), FrameImage)`
+returns `Detection` (full-frame box, score, label, engine, latency) or `[]`
+on a clean miss. Engines sit behind an internal seam (`OpenCVTemplateEngine`
+today; Maa/other adapters later), `TemplateResolver`/expectations/`closed_tap`
+are compatibility adapters over it, and frames decode once to BGR + gray.
+
 **Seat visual identity (HDMI-only)**: `rig.yaml` carries an optional
 `visual_id` per seat — expected dominant screen hue (circular mean over
 saturated phone pixels, OpenCV 0..179), tolerance and minimum saturation
