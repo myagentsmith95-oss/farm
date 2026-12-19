@@ -18,6 +18,7 @@ import os
 import subprocess
 import urllib.request
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from farm.adapters.console_frames import fetch_frame
@@ -29,6 +30,7 @@ from farm.diag import collectors, visual_id
 from farm.diag.repin import apply_repin, plan_repin
 from farm.diag.verdicts import Card, Report, RigState, diagnose
 from farm.registry.seat_config import load_seats_file
+from farm.vision.recognition import RecognitionHealth
 
 
 def check(collected: dict) -> Report:
@@ -271,6 +273,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="print one machine-readable JSON line instead of the human report",
     )
+    parser.add_argument(
+        "--vision",
+        action="store_true",
+        help="also probe the Maa recognition process (spawns it briefly)",
+    )
     args = parser.parse_args(argv)
     if args.repin:
         return repin_main(args.seats_file, args.apply)
@@ -281,7 +288,30 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(format_cards(collected))
         print(format_report(report))
-    return exit_for(report.verdict)
+    code = exit_for(report.verdict)
+    if args.vision and not vision_check():
+        return 1
+    return code
+
+
+def format_vision_health(health: RecognitionHealth) -> str:
+    status = "OK" if health.available else "UNAVAILABLE"
+    return f"vision: {status} ({health.engine}) {health.detail}"
+
+
+def vision_check(root: Path | None = None) -> bool:
+    """Probe the Maa recognition process on demand (spawns it briefly)."""
+    from farm.vision.maa_adapter import MaaProcessEngine
+    from farm.vision.recognition import Recognition
+
+    repo_root = root or Path(__file__).resolve().parents[1]
+    engine = MaaProcessEngine.from_repo_root(repo_root)
+    try:
+        health = Recognition(remote_engine=engine).health()
+    finally:
+        engine.close()
+    print(format_vision_health(health))
+    return health.available
 
 
 def repin_main(seats_file: str, apply: bool) -> int:

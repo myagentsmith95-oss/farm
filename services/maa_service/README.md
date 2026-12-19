@@ -18,6 +18,11 @@ Frames in, detections out. Nothing else crosses this seam.
    before `post_bundle` (the GPU/Vulkan path hangs on this host). Models and
    bundles live under `var/maa/` (gitignored); PP-OCRv6 small was the measured
    winner in the recognition trial.
+6. **Provision/verify:** `python tools/maa_provision.py --root .` creates the
+   service venv (pinned `maafw==6.0.0`), downloads the model files listed in
+   `services/maa_service/bundle_manifest.json` with sha256 verification, copies
+   bundle images, and verifies the deployed bundle. `--verify-only` checks
+   without network/install.
 
 ## Protocol v1
 
