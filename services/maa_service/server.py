@@ -1,22 +1,27 @@
-"""Maa recognition service: stdio JSON lines, engine-injected.
+"""Maa recognition process: stdio JSON lines, engine-injected, recognition-only.
 
-Protocol v0 (one JSON object per line, stdin -> stdout):
+Protocol v1 (one JSON object per line, stdin -> stdout):
   {"id": N, "op": "ping"} -> {"id": N, "ok": true}
-  {"id": N, "op": "recognize", "image_b64": "<jpeg>",
-   "template": "<name>", "threshold": 0.9}
-    -> {"id": N, "ok": true, "detections": [{"box": [x,y,w,h], "score": s}]}
-Malformed lines and unknown ops answer {"id": <id-or-null>, "ok": false,
-"error": ...} and never kill the loop: the farm must survive a confused
-peer, and the service must survive a confused farm.
+  {"id": N, "op": "hello"}
+    -> {"id": N, "ok": true, "protocol": 1, "engine": "...", "capabilities": [...]}
+  {"id": N, "op": "recognize", "kind": "ocr|template|feature|color|and|or|...",
+   "image_b64": "<jpeg>", "params": {...}}
+    -> {"id": N, "ok": true, "detections": [{"box": [x,y,w,h], "score": s, ...}]}
+  Legacy v0 recognize (template/threshold top-level, no kind) still maps to kind
+  "template" so older probes keep working.
+Malformed lines and unknown ops answer {"id": <id-or-null>, "ok": false, "error": ...}
+and never kill the loop: the farm survives a confused peer, this process survives
+a confused farm. Actions are never accepted — recognition only.
 
-License boundary: this package may import Maa (LGPLv3); `farm/` must not.
-The engine is injected so the farm's CI never loads native code: unit
-tests drive `serve()` with a fake, and only `main()` builds the real one.
-Recognition only — no actions cross this boundary, in either direction.
+License seam: this package may import Maa (LGPLv3); `farm/` must not (enforced by
+the `maa-boundary` import-linter contract). The engine is injected so farm CI
+never loads native code: tests drive serve() with a fake, only main() builds the
+real engine.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from collections.abc import Mapping, Sequence
@@ -25,12 +30,17 @@ from typing import Any, Protocol, TextIO
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+PROTOCOL_VERSION = 1
+
 
 class Engine(Protocol):
-    """Something that finds a named template in a JPEG."""
+    """A recognition backend: kind + params + JPEG in, detections out."""
+
+    name: str
+    capabilities: Sequence[str]
 
     def recognize(
-        self, image_b64: str, template: str, threshold: float
+        self, kind: str, image_b64: str, params: Mapping[str, Any]
     ) -> Sequence[Mapping[str, Any]]: ...
 
 
@@ -42,15 +52,33 @@ def handle_message(message: object, engine: Engine) -> dict[str, Any]:
     op = message.get("op")
     if op == "ping":
         return {"id": ident, "ok": True}
+    if op == "hello":
+        return {
+            "id": ident,
+            "ok": True,
+            "protocol": PROTOCOL_VERSION,
+            "engine": engine.name,
+            "capabilities": list(engine.capabilities),
+        }
     if op == "recognize":
         try:
             image_b64 = str(message["image_b64"])
-            template = str(message["template"])
-            threshold = float(message["threshold"])
-        except (KeyError, TypeError, ValueError):
-            return {"id": ident, "ok": False, "error": "bad recognize fields"}
+            if "kind" in message:
+                kind = str(message["kind"])
+                raw_params = message.get("params", {})
+                if not isinstance(raw_params, Mapping):
+                    raise ValueError("params must be a JSON object")
+                params = dict(raw_params)
+            else:
+                kind = "template"
+                params = {
+                    "template": str(message["template"]),
+                    "threshold": float(message["threshold"]),
+                }
+        except (KeyError, TypeError, ValueError) as exc:
+            return {"id": ident, "ok": False, "error": f"bad recognize fields: {exc}"}
         try:
-            detections = list(engine.recognize(image_b64, template, threshold))
+            detections = list(engine.recognize(kind, image_b64, params))
         except Exception as exc:
             return {"id": ident, "ok": False, "error": f"engine: {exc}"}
         return {"id": ident, "ok": True, "detections": detections}
@@ -66,7 +94,9 @@ def serve(stdin: TextIO, stdout: TextIO, engine: Engine) -> None:
         try:
             message = json.loads(line)
         except json.JSONDecodeError:
-            stdout.write(json.dumps({"id": None, "ok": False, "error": "bad json"}) + "\n")
+            stdout.write(
+                json.dumps({"id": None, "ok": False, "error": "bad json"}) + "\n"
+            )
             stdout.flush()
             continue
         stdout.write(json.dumps(handle_message(message, engine)) + "\n")
@@ -74,21 +104,26 @@ def serve(stdin: TextIO, stdout: TextIO, engine: Engine) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Build the real Maa engine and serve real stdin/stdout."""
+    """Build the real CPU-only, resource-only Maa engine and serve stdio."""
     from services.maa_service.maa_engine import MaaEngine
 
-    parser_kwargs: dict[str, Any] = {"description": __doc__}
-    import argparse
-
-    parser = argparse.ArgumentParser(**parser_kwargs)
-    parser.add_argument("--library-dir", required=True, help="Maa bin dir with libMaaFramework.so")
-    parser.add_argument("--bundle-dir", required=True, help="resource bundle with image/ templates")
-    parser.add_argument("--user-dir", required=True, help="writable dir for Maa toolkit state")
-    parser.add_argument("--adb-address", required=True, help="ADB endpoint for tasker init (read-only; never acted on)")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--library-dir",
+        default=None,
+        help="Maa bin dir with libMaaFramework.so (default: installed maa/bin)",
+    )
+    parser.add_argument(
+        "--bundle-dir", required=True, help="resource bundle with model/ and image/"
+    )
+    parser.add_argument(
+        "--user-dir", default="var/maa/user", help="writable dir for Maa state"
+    )
     args = parser.parse_args(argv)
     engine = MaaEngine(
-        library_dir=args.library_dir, bundle_dir=args.bundle_dir,
-        user_dir=args.user_dir, adb_address=args.adb_address,
+        library_dir=args.library_dir,
+        bundle_dir=args.bundle_dir,
+        user_dir=args.user_dir,
     )
     serve(sys.stdin, sys.stdout, engine)
     return 0
