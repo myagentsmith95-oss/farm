@@ -4,6 +4,7 @@ Pure view: reads frames from per-seat pumps and action events from the log,
 and serves them to browsers. Never touches input, devices, or the log as
 a writer (the single writer lives elsewhere).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -28,12 +29,17 @@ ACTION_WINDOW_MS = 2000.0
 
 
 def seat_summary(stream: SeatStream) -> dict[str, object]:
+    frame = stream.latest
+    age = None
+    if frame is not None:
+        age = round(max(0.0, (time.monotonic_ns() - frame.captured_ns) / 1e9), 3)
     return {
         "id": stream.seat_id,
         "status": stream.status,
         "subscribers": stream.subscriber_count,
         "frames_sent": stream.frames_sent,
         "last_error": stream.last_error,
+        "last_frame_age_s": age,
     }
 
 

@@ -1,4 +1,5 @@
 """HTTP + WebSocket console: seat grid, focus view, live frames."""
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -34,6 +35,7 @@ def _stop_pumps():
 def scripted_frames(frame):
     def _refresh():
         return frame
+
     return _refresh
 
 
@@ -100,6 +102,35 @@ def test_api_seats_reports_status():
         assert "last_error" in body["seats"][0]
 
 
+def test_api_seats_reports_last_frame_age():
+    import time
+
+    import cv2
+    import numpy as np
+
+    from farm.contracts.frame import Frame, FrameSource
+
+    img = np.full((8, 8, 3), 9, dtype=np.uint8)
+    frame = Frame(
+        width=8,
+        height=8,
+        captured_ns=time.monotonic_ns(),
+        source=FrameSource.UVC,
+        data=cv2.imencode(".jpg", img)[1].tobytes(),
+    )
+    with make_client(frame=frame) as client:
+        age = None
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            body = client.get("/api/seats").json()
+            age = body["seats"][0].get("last_frame_age_s")
+            if age is not None:
+                break
+            time.sleep(0.02)
+        assert age is not None
+        assert 0.0 <= age < 5.0
+
+
 def test_snapshot_serves_latest_frame_with_geometry():
     import cv2
     import numpy as np
@@ -107,10 +138,14 @@ def test_snapshot_serves_latest_frame_with_geometry():
     from farm.contracts.frame import Frame, FrameSource
 
     img = np.full((8, 8, 3), 9, dtype=np.uint8)
-    frame = Frame(width=1920, height=1080, captured_ns=1,
-                  source=FrameSource.UVC,
-                  data=cv2.imencode(".jpg", img)[1].tobytes(),
-                  area=(0, 0, 959, 1079))
+    frame = Frame(
+        width=1920,
+        height=1080,
+        captured_ns=1,
+        source=FrameSource.UVC,
+        data=cv2.imencode(".jpg", img)[1].tobytes(),
+        area=(0, 0, 959, 1079),
+    )
     with make_client(frame=frame) as client:
         response = client.get("/frame/s1")
         assert response.status_code == 200
@@ -194,10 +229,14 @@ def test_websocket_raw_mode_maps_markers_to_full_frame():
     from farm.contracts.frame import Frame, FrameSource
 
     img = np.full((8, 8, 3), 9, dtype=np.uint8)
-    frame = Frame(width=1920, height=1080, captured_ns=1,
-                  source=FrameSource.UVC,
-                  data=cv2.imencode(".jpg", img)[1].tobytes(),
-                  area=(0, 0, 959, 1079))
+    frame = Frame(
+        width=1920,
+        height=1080,
+        captured_ns=1,
+        source=FrameSource.UVC,
+        data=cv2.imencode(".jpg", img)[1].tobytes(),
+        area=(0, 0, 959, 1079),
+    )
     log = InMemoryEventLog()
     observer = ActionObserver(FakeInputBackend(), log, device_id="s1")
     with make_client(log, raw=True, frame=frame) as client:
