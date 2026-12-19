@@ -52,6 +52,23 @@ def test_format_report_names_verdict_and_fix() -> None:
     assert "reseat" in text
 
 
+def test_json_report_is_single_line_machine_readable() -> None:
+    import json
+
+    report = rig_doctor.check(_collected())
+    text = rig_doctor.report_json(report)
+    assert "\n" not in text
+    data = json.loads(text)
+    assert data["verdict"] == "ALL_OK"
+    assert data["layer"] == "none"
+    assert "fix" in data
+
+
+def test_check_console_down() -> None:
+    report = rig_doctor.check(_collected(console_alive=False))
+    assert report.verdict == "CONSOLE_DOWN"
+
+
 def test_format_cards_lists_pins_nodes_and_seats() -> None:
     text = rig_doctor.format_cards(
         _collected(

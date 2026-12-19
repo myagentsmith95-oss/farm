@@ -218,3 +218,14 @@ def test_power_risk_cleared_when_device_delay_negative():
         )
     )
     assert report.verdict == "ALL_OK"
+
+
+def test_console_down_verdict_when_explicitly_down():
+    report = diagnose(_base_state(console_alive=False))
+    assert report.verdict == "CONSOLE_DOWN"
+    assert report.fix_kind == "host"
+
+
+def test_console_unknown_does_not_fail():
+    report = diagnose(_base_state(console_alive=None))
+    assert report.verdict == "ALL_OK"

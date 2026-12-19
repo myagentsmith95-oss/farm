@@ -13,6 +13,7 @@ opens when it is down (which is exactly when you need this).
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import urllib.request
 from collections.abc import Sequence
@@ -56,6 +57,19 @@ def format_report(report: Report) -> str:
         f"fix [{report.fix_kind}]: {report.fix}",
     ]
     return "\n".join(lines)
+
+
+def report_json(report: Report) -> str:
+    """One line of machine-readable verdict for the watchdog."""
+    return json.dumps(
+        {
+            "verdict": report.verdict,
+            "layer": report.layer,
+            "detail": report.detail,
+            "fix_kind": report.fix_kind,
+            "fix": report.fix,
+        }
+    )
 
 
 def format_cards(collected: dict) -> str:
@@ -191,6 +205,7 @@ def gather(seats_file: str, console_url: str, samples: int, interval_s: float) -
         "power_controls": collectors.usb_power_states(),
         "power_delays_ms": collectors.usb_power_delays(),
         "usbcore_autosuspend": collectors.usbcore_autosuspend(),
+        "console_alive": console_up,
     }
     return collected
 
@@ -218,13 +233,21 @@ def main(argv: list[str] | None = None) -> int:
         help="with --repin: write the plan to the seats file; "
         "only single-card moves apply, else exit 1",
     )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print one machine-readable JSON line instead of the human report",
+    )
     args = parser.parse_args(argv)
     if args.repin:
         return repin_main(args.seats_file, args.apply)
     collected = gather(args.seats_file, args.console, args.samples, args.interval)
     report = check(collected)
-    print(format_cards(collected))
-    print(format_report(report))
+    if args.json:
+        print(report_json(report))
+    else:
+        print(format_cards(collected))
+        print(format_report(report))
     return exit_for(report.verdict)
 
 

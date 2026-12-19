@@ -69,7 +69,7 @@ class RigState:
     power_controls: dict[str, str] = field(default_factory=dict)
     power_delays_ms: dict[str, int] = field(default_factory=dict)
     usbcore_autosuspend: int | None = None
-    console_alive: bool = False
+    console_alive: bool | None = None
     console_pid: int | None = None
 
     def __post_init__(self) -> None:
@@ -163,6 +163,16 @@ def diagnose(state: RigState) -> Report:
                 fix_kind="host",
                 fix=f"release {node} (stop {holder}), then retry",
             )
+
+    if state.console_alive is False:
+        return Report(
+            verdict="CONSOLE_DOWN",
+            layer="console",
+            detail="console is not serving the seats",
+            fix_kind="host",
+            fix="start the console (farm-console service or "
+            "farm.app --seats-file seats/rig.yaml)",
+        )
 
     dark = sorted(seat for seat, live in state.signals.items() if not live)
     if dark:
