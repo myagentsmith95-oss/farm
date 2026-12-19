@@ -180,3 +180,41 @@ def test_autosuspend_auto_is_advisory_not_failure():
     )
     assert report.verdict == "POWER_RISK"
     assert report.fix_kind == "host"
+
+
+def test_power_risk_cleared_when_autosuspend_disabled_globally():
+    """GRUB usbcore.autosuspend=-1: control=auto stays, but delay is
+    negative (disabled) on every device — no risk left."""
+    report = diagnose(
+        _base_state(
+            power_controls={"1-1.2": "auto", "1-1.3.1.2": "auto"},
+            power_delays_ms={"1-1.2": -1000, "1-1.3.1.2": -1000},
+            usbcore_autosuspend=-1,
+        )
+    )
+    assert report.verdict == "ALL_OK"
+
+
+def test_power_risk_fires_when_device_delay_positive():
+    """Even with the module param disabled, a device explicitly given a
+    positive delay with control=auto can autosuspend — that is real risk."""
+    report = diagnose(
+        _base_state(
+            power_controls={"1-1.2": "auto", "1-1.3.1.2": "on"},
+            power_delays_ms={"1-1.2": 2000, "1-1.3.1.2": 2000},
+            usbcore_autosuspend=-1,
+        )
+    )
+    assert report.verdict == "POWER_RISK"
+    assert "1-1.2" in report.detail
+
+
+def test_power_risk_cleared_when_device_delay_negative():
+    report = diagnose(
+        _base_state(
+            power_controls={"1-1.2": "auto"},
+            power_delays_ms={"1-1.2": -1000},
+            usbcore_autosuspend=None,
+        )
+    )
+    assert report.verdict == "ALL_OK"

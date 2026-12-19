@@ -48,6 +48,38 @@ def test_power_states_reads_control_files() -> None:
         assert collectors.usb_power_states(root) == {"1-1.2": "on", "4-1.3.1.2": "auto"}
 
 
+def test_power_delays_read_delay_files() -> None:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _usb_power(root, "1-1.2", "auto")
+        _usb_power(root, "2-2", "auto")
+        (root / "bus/usb/devices/1-1.2/power/autosuspend_delay_ms").write_text(
+            "-1000\n"
+        )
+        (root / "bus/usb/devices/2-2/power/autosuspend_delay_ms").write_text("2000\n")
+        assert collectors.usb_power_delays(root) == {"1-1.2": -1000, "2-2": 2000}
+
+
+def test_usbcore_autosuspend_reads_module_param() -> None:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        param = root / "module/usbcore/parameters"
+        param.mkdir(parents=True)
+        (param / "autosuspend").write_text("-1\n")
+        assert collectors.usbcore_autosuspend(root) == -1
+
+
+def test_usbcore_autosuspend_missing_returns_none() -> None:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        assert collectors.usbcore_autosuspend(tmp) is None
+
+
 class FakeRunner:
     def __init__(self, out: bytes, code: int = 0) -> None:
         self.out = out
