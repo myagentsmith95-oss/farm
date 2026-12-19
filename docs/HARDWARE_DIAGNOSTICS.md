@@ -91,6 +91,21 @@ listed node, and only then touch the cable. Exit 0 only for `ALL_OK` and
   It only reads sysfs/kernel log and the console HTTP API — it never touches
   phones.
 
+**Console service**: `ops/systemd/farm-console.service` runs the console at
+boot (`farm.app --port 8000 --raw --seats-file seats/rig.yaml`, user
+`agent-smith`, `Restart=on-failure`, output appended to
+`var/log/console-current.log`). Enable once after stopping any manual console
+on port 8000:
+  ```bash
+  fuser -k 8000/tcp   # if a manual console is running
+  sudo cp ops/systemd/farm-console.service /etc/systemd/system/
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now farm-console.service
+  systemctl status farm-console.service
+  ```
+  With the console service plus the rig-doctor timer, a reboot leaves the
+  console running and the watchdog alerting if anything is wrong.
+
 **USB autosuspend**: the NEC USB3 controller died on 2026-12-13 (xHCI host
 controller not responding). The kernel parameter `usbcore.autosuspend=-1` is
 set in GRUB (`/etc/default/grub`, `update-grub`); per-device
