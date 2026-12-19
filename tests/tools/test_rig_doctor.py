@@ -69,6 +69,20 @@ def test_check_console_down() -> None:
     assert report.verdict == "CONSOLE_DOWN"
 
 
+def test_format_vision_health() -> None:
+    from farm.vision.recognition import RecognitionHealth
+
+    ok = rig_doctor.format_vision_health(
+        RecognitionHealth(available=True, engine="opencv-template+maa", detail="ok")
+    )
+    assert ok.startswith("vision: OK")
+    bad = rig_doctor.format_vision_health(
+        RecognitionHealth(available=False, engine="opencv-template+maa", detail="down")
+    )
+    assert bad.startswith("vision: UNAVAILABLE")
+    assert "down" in bad
+
+
 def test_check_identities_flags_swapped_seat() -> None:
     import cv2
     import numpy as np

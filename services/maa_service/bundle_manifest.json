@@ -1,0 +1,47 @@
+{
+  "bundle": "maa-ppocr-v6-small",
+  "version": 1,
+  "description": "MaaFramework recognition bundle: PP-OCRv6 small models from MaaCommonAssets (Apache-2.0) plus enrolled icon images copied from the vision fixtures.",
+  "files": [
+    {
+      "path": "model/ocr/det.onnx",
+      "url": "https://raw.githubusercontent.com/MaaXYZ/MaaCommonAssets/main/OCR/ppocr_v6/small/det.onnx",
+      "sha256": "66c0f34caaf432553710fd9973a7134d8cf924db7109310c3d2562dcc39b209d"
+    },
+    {
+      "path": "model/ocr/rec.onnx",
+      "url": "https://raw.githubusercontent.com/MaaXYZ/MaaCommonAssets/main/OCR/ppocr_v6/small/rec.onnx",
+      "sha256": "7dcf6298d77d2a6eb44c1ebeed990826ca895a9c68d955a3eace00763d052949"
+    },
+    {
+      "path": "model/ocr/keys.txt",
+      "url": "https://raw.githubusercontent.com/MaaXYZ/MaaCommonAssets/main/OCR/ppocr_v6/small/keys.txt",
+      "sha256": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d"
+    }
+  ],
+  "pipeline": {
+    "pipeline/default.json": "{}\n"
+  },
+  "images": [
+    {
+      "path": "image/facebook.png",
+      "source": "tests/vision/fixtures/icons/facebook.png",
+      "sha256": "06c617dbb3541e1eb1f8148ac7bb65d62e1ee658d04256565f6764bddc446342"
+    },
+    {
+      "path": "image/reddit.png",
+      "source": "tests/vision/fixtures/icons/reddit.png",
+      "sha256": "29e3fa39822249236b216228bafe6ec50a2c1748a858cc66fc2c106538cdd12a"
+    },
+    {
+      "path": "image/linkedin.png",
+      "source": "tests/vision/fixtures/icons/linkedin.png",
+      "sha256": "f24b4c9f2c7850462691b7a549aaddf267b24b2e87fc7cc8eb0fca52e0e7d6a5"
+    },
+    {
+      "path": "image/gmail.png",
+      "source": "tests/vision/fixtures/icons/gmail.png",
+      "sha256": "9fcdc15f95968a7bede5fc5d11ac4a55e57fb82b60e4402a2d14351c890c0192"
+    }
+  ]
+}
