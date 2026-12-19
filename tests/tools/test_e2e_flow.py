@@ -46,10 +46,48 @@ def _drawer_scene():
     )
 
 
+def test_wait_until_visible_retries_until_target_appears():
+    drawer = _drawer_scene()
+    blank = np.zeros(drawer.shape, dtype=np.uint8)
+    frames = [_jpeg_view(blank), _jpeg_view(blank), _jpeg_view(drawer)]
+    sleeps = []
+    assert (
+        e2e_flow.wait_until_visible(
+            lambda url, seat: frames.pop(0),
+            "http://x",
+            "seat1",
+            "facebook",
+            attempts=5,
+            poll_s=0.1,
+            sleep=sleeps.append,
+        )
+        is True
+    )
+    assert len(sleeps) == 2
+
+
+def test_wait_until_visible_gives_up_after_attempts():
+    blank = np.zeros((1080, 494), dtype=np.uint8)
+    sleeps = []
+    assert (
+        e2e_flow.wait_until_visible(
+            lambda url, seat: _jpeg_view(blank),
+            "http://x",
+            "seat1",
+            "facebook",
+            attempts=3,
+            poll_s=0.1,
+            sleep=sleeps.append,
+        )
+        is False
+    )
+    assert len(sleeps) == 2
+
+
 def test_flow_finds_taps_verifies_and_parks_home(tmp_path, capsys):
     drawer = _drawer_scene()
     after = np.full(drawer.shape, 255, dtype=np.uint8)
-    frames = [_jpeg_view(drawer), _jpeg_view(after)]
+    frames = [_jpeg_view(drawer), _jpeg_view(drawer), _jpeg_view(after)]
     backend = FakeBackend()
     log = tmp_path / "e2e.jsonl"
 
@@ -72,13 +110,12 @@ def test_flow_finds_taps_verifies_and_parks_home(tmp_path, capsys):
 
 def test_flow_miss_does_not_tap_target_and_still_parks(tmp_path):
     blank = np.zeros((1080, 494), dtype=np.uint8)
-    frames = [_jpeg_view(blank)]
     backend = FakeBackend()
     log = tmp_path / "e2e.jsonl"
 
     code = e2e_flow.main(
         ["--seat", "seat1", "--app", "facebook", "--log", str(log)],
-        fetch=lambda url, seat: frames.pop(0),
+        fetch=lambda url, seat: _jpeg_view(blank),
         open_backend=lambda seat: backend,
         sleep=lambda s: None,
     )
