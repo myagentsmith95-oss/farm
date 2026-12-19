@@ -10,7 +10,7 @@ Commands and fixes from bringing the two-seat test stand up. Keep this next to
 cd /home/agent-smith/Documents/farm && .venv/bin/python tools/diagnose_topology.py
 
 # Same, with a baseline snapshot (created on first run, compared on later runs).
-cd /home/agent-smith/Documents/farm && .venv/bin/python tools/diagnose_topology.py --snapshot /tmp/topology.json
+cd /home/agent-smith/Documents/farm && .venv/bin/python tools/diagnose_topology.py --snapshot var/topology.json
 
 # Deliberately reset any board that does not answer PING, then re-PING and re-send RES.
 cd /home/agent-smith/Documents/farm && .venv/bin/python tools/diagnose_topology.py --recover --resolution 494 1019
@@ -26,7 +26,18 @@ ffplay -f v4l2 -input_format mjpeg -video_size 1920x1080 -i /dev/video4
 ffplay -f v4l2 -input_format mjpeg -video_size 1920x1080 -i /dev/video0 & ffplay -f v4l2 -input_format mjpeg -video_size 1920x1080 -i /dev/video4 & wait
 
 # Single-shot frame from a card.
-ffmpeg -hide_banner -loglevel error -f v4l2 -input_format mjpeg -video_size 1920x1080 -i /dev/video0 -frames:v 1 -y /tmp/card.jpg
+ffmpeg -hide_banner -loglevel error -f v4l2 -input_format mjpeg -video_size 1920x1080 -i /dev/video0 -frames:v 1 -y var/card.jpg
+
+# Rig doctor: card table (pin -> node -> seat) + one verdict + one fix.  --json for machine output.
+cd /home/agent-smith/Documents/farm && .venv/bin/python tools/rig_doctor.py --seats-file seats/rig.yaml
+cd /home/agent-smith/Documents/farm && .venv/bin/python tools/rig_doctor.py --seats-file seats/rig.yaml --json
+
+# Dry-run / apply a pin rewrite when a single card moved to a new USB port.
+cd /home/agent-smith/Documents/farm && .venv/bin/python tools/rig_doctor.py --repin --seats-file seats/rig.yaml
+cd /home/agent-smith/Documents/farm && .venv/bin/python tools/rig_doctor.py --repin --apply --seats-file seats/rig.yaml
+
+# One watchdog tick (what the systemd timer runs every minute).
+cd /home/agent-smith/Documents/farm && .venv/bin/python tools/rig_watch.py --seats-file seats/rig.yaml
 
 # Individual probes.
 cd /home/agent-smith/Documents/farm && .venv/bin/python tools/probe_esp32.py
@@ -51,6 +62,42 @@ it brought the second seat back to ACTIVE during bring-up. `--recover` resets a
 hung board and re-sends `RES` when `--resolution` is supplied — without it the caller
 must re-sync the coordinate space before injecting touch.
 
+## Rig doctor and the watchdog
+
+`tools/rig_doctor.py` is the one-verdict diagnostic built after the December
+controller-death and renumbering incidents. It prints the card table first
+(node, by-path pin, seat, missing pins), then a single verdict and the one
+fix. Layers in order: `CONTROLLER_DEAD` → `CARD_GONE` / `PIN_STALE_*` →
+`NODE_BUSY` → `CONSOLE_DOWN` → `NO_SIGNAL` → `FROZEN` → `POWER_RISK`
+(advisory); first failed layer wins. Verdicts are hypotheses until directly
+observed — for `NO_SIGNAL` look at the phone screen first, then `ffplay` the
+listed node, and only then touch the cable. Exit 0 only for `ALL_OK` and
+`POWER_RISK`.
+
+- `--repin` dry-runs a pin rewrite; `--repin --apply` writes it only when
+  exactly one stale pin matches exactly one unmatched card. Anything else is
+  `ambiguous` (identify seats by wallpaper, edit `seats/rig.yaml` by hand).
+- `--json` prints one machine-readable line for the watchdog.
+- `tools/rig_watch.py` is one watchdog tick, run every minute by
+  `ops/systemd/farm-rig-doctor.timer`: it writes `var/rig-status.json` each
+  tick, appends `var/log/rig-doctor.jsonl` only when verdict or detail
+  changes, and tries `notify-send` when entering a non-`ALL_OK` verdict.
+  Enable once on the host:
+  ```bash
+  sudo cp ops/systemd/farm-rig-doctor.service ops/systemd/farm-rig-doctor.timer /etc/systemd/system/
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now farm-rig-doctor.timer
+  ```
+  It only reads sysfs/kernel log and the console HTTP API — it never touches
+  phones.
+
+**USB autosuspend**: the NEC USB3 controller died on 2026-12-13 (xHCI host
+controller not responding). The kernel parameter `usbcore.autosuspend=-1` is
+set in GRUB (`/etc/default/grub`, `update-grub`); per-device
+`autosuspend_delay_ms` reads `-1000` (disabled). The old udev rule did not
+stick across reboots — the kernel parameter is the durable fix. `POWER_RISK`
+fires only when `power/control=auto` **and** the per-device delay is positive.
+
 ## Symptom → cause → fix
 
 | Symptom | Cause | Fix |
@@ -63,7 +110,7 @@ must re-sync the coordinate space before injecting touch.
 | Board answers **no PING at all** but its USB bridge exists | Firmware hang (observed on `5C63002523`) | Run `diagnose_topology.py --recover`, or power-cycle the board. It then prints `BOOT touch-fw-2` and answers READY |
 | Unexpected `BOOT` banner during a session | Board reset | Re-handshake and re-send `RES`; firmware resets its coordinate space |
 | `ttyACM0` / `ttyACM1` swapped after replug | Kernel numbering is not stable | Always use `/dev/serial/by-id/...` from discovery |
-| by-path changed (`usb-0:1.3.1.1` → `.2` etc.) | Card moved to another physical port | Fix the cabling; use `--snapshot` to see added/removed ids |
+| by-path changed (`usb-0:1.3.1.1` → `.2` etc.) | Card moved to another physical port | Run `rig_doctor.py --repin --apply` (single card) or fix the cabling; use `--snapshot` to see added/removed ids |
 | `ERR usb send failed` on TAP | Board's HID gadget not attached to a phone | Check the phone-side USB connection, not the host serial |
 | Two capture cards failing together | Shared host controller / hub bandwidth (R8) | Put each card on its own USB controller and use powered hubs; both cards currently work simultaneously after external hub power |
 
