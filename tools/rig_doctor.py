@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import urllib.request
 from collections.abc import Sequence
@@ -180,7 +181,9 @@ def gather(seats_file: str, console_url: str, samples: int, interval_s: float) -
         direct = DirectReader(nodes)
         read = direct
         sample_seats = list(nodes)
-        holders = collectors.video_holders("/proc", [c.video_dev for c in cards])
+        holders = collectors.video_holders(
+            "/proc", [c.video_dev for c in cards], exclude_pid=os.getpid()
+        )
     try:
         hashes, signals, times = collectors.sample_frames(
             read, sample_seats, n=samples, interval_s=interval_s
