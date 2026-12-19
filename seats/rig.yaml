@@ -17,6 +17,10 @@ seats:
       x_scale: 0.128448
       y_translate: 0.0
       y_scale: 0.067749
+    visual_id:
+      hue: 10.6
+      hue_tolerance: 20.0
+      sat_min: 0.5
   - device_id: seat2
     input_modes: [hid]
     video_dev: pci-0000:0a:00.0-usb-0:2:1.0
@@ -32,3 +36,7 @@ seats:
       x_scale: 0.128448
       y_translate: 0.0
       y_scale: 0.067749
+    visual_id:
+      hue: 159.2
+      hue_tolerance: 20.0
+      sat_min: 0.5

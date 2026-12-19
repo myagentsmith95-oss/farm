@@ -40,6 +40,19 @@ def test_loads_valid_two_mode_seat(tmp_path):
     assert seats[0].touch_comp.x_translate == -1563
 
 
+def test_loads_optional_visual_id(tmp_path):
+    with_id = dict(SEAT2, visual_id={"hue": 159, "hue_tolerance": 20, "sat_min": 0.5})
+    seats = load_seats_file(_write(tmp_path, [with_id]))
+    assert seats[0].visual_id is not None
+    assert seats[0].visual_id.hue == 159
+
+
+def test_rejects_out_of_range_visual_id(tmp_path):
+    bad = dict(SEAT2, visual_id={"hue": 190})
+    with pytest.raises(ValueError):
+        load_seats_file(_write(tmp_path, [bad]))
+
+
 def test_rejects_duplicate_device_id(tmp_path):
     with pytest.raises(ValueError, match="duplicate"):
         load_seats_file(_write(tmp_path, [SEAT2, SEAT2]))

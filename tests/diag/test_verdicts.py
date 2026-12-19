@@ -229,3 +229,13 @@ def test_console_down_verdict_when_explicitly_down():
 def test_console_unknown_does_not_fail():
     report = diagnose(_base_state(console_alive=None))
     assert report.verdict == "ALL_OK"
+
+
+def test_identity_mismatch_verdict():
+    report = diagnose(
+        _base_state(identity_mismatches={"seat2": "hue 14 vs expected 159"})
+    )
+    assert report.verdict == "IDENTITY_MISMATCH"
+    assert report.layer == "identity"
+    assert "seat2" in report.detail
+    assert report.fix_kind == "physical"
