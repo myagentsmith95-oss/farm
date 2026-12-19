@@ -120,6 +120,22 @@ def test_video_holders_names_pid_and_comm() -> None:
         assert holders == {"/dev/video4": "pid 3580 (python)"}
 
 
+def test_video_holders_skips_excluded_pid() -> None:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for pid, comm in ((15044, "python"), (3580, "python")):
+            fd_dir = root / str(pid) / "fd"
+            fd_dir.mkdir(parents=True)
+            (root / str(pid) / "comm").write_text(comm + "\n")
+            (fd_dir / "9").symlink_to("/dev/video2")
+        holders = collectors.video_holders(
+            str(root), ["/dev/video2"], exclude_pid=15044
+        )
+        assert holders == {"/dev/video2": "pid 3580 (python)"}
+
+
 def _fake_read_factory(pages: dict[str, list]) -> object:
     from farm.contracts.frame import Frame, FrameSource
 

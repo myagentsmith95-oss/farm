@@ -112,8 +112,14 @@ def usbcore_autosuspend(sysfs_root: str | Path = "/sys") -> int | None:
         return None
 
 
-def video_holders(proc_root: str | Path, nodes: list[str]) -> dict[str, str]:
-    """Map held video nodes to 'pid N (comm)' via /proc fd scan."""
+def video_holders(
+    proc_root: str | Path, nodes: list[str], exclude_pid: int | None = None
+) -> dict[str, str]:
+    """Map held video nodes to 'pid N (comm)' via /proc fd scan.
+
+    `exclude_pid` skips the caller's own process — a direct-mode probe holds
+    the card itself, so without this it reports itself as the holder.
+    """
     wanted = {Path(node).name for node in nodes}
     holders = {}
     proc = Path(proc_root)
@@ -122,6 +128,8 @@ def video_holders(proc_root: str | Path, nodes: list[str]) -> dict[str, str]:
     except OSError:
         return {}
     for pid in pids:
+        if exclude_pid is not None and pid.name == str(exclude_pid):
+            continue
         fd_dir = pid / "fd"
         try:
             fds = list(fd_dir.iterdir())
