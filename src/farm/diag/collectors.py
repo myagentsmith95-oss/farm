@@ -84,6 +84,34 @@ def usb_power_states(sysfs_root: str | Path = "/sys") -> dict[str, str]:
     return states
 
 
+def usb_power_delays(sysfs_root: str | Path = "/sys") -> dict[str, int]:
+    """autosuspend_delay_ms per USB device port. Negative means disabled
+    (what usbcore.autosuspend=-1 writes on probe)."""
+    delays = {}
+    for entry in sorted(Path(sysfs_root, "bus/usb/devices").iterdir()):
+        if not _USB_DEVICE_RE.match(entry.name):
+            continue
+        try:
+            raw = (entry / "power" / "autosuspend_delay_ms").read_text().strip()
+            delays[entry.name] = int(raw)
+        except (OSError, ValueError):
+            continue
+    return delays
+
+
+def usbcore_autosuspend(sysfs_root: str | Path = "/sys") -> int | None:
+    """Kernel default autosuspend delay in seconds; -1 means disabled."""
+    try:
+        raw = (
+            Path(sysfs_root, "module/usbcore/parameters/autosuspend")
+            .read_text()
+            .strip()
+        )
+        return int(raw)
+    except (OSError, ValueError):
+        return None
+
+
 def video_holders(proc_root: str | Path, nodes: list[str]) -> dict[str, str]:
     """Map held video nodes to 'pid N (comm)' via /proc fd scan."""
     wanted = {Path(node).name for node in nodes}

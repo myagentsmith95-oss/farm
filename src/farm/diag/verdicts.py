@@ -67,6 +67,8 @@ class RigState:
     frame_hashes: dict[str, list[str]] = field(default_factory=dict)
     frame_times: dict[str, list[int]] = field(default_factory=dict)
     power_controls: dict[str, str] = field(default_factory=dict)
+    power_delays_ms: dict[str, int] = field(default_factory=dict)
+    usbcore_autosuspend: int | None = None
     console_alive: bool = False
     console_pid: int | None = None
 
@@ -186,16 +188,24 @@ def diagnose(state: RigState) -> Report:
                 fix="restart the console pump; hardware is fine",
             )
 
+    delays = state.power_delays_ms
     risky = sorted(
-        port for port, mode in state.power_controls.items() if mode == "auto"
+        port
+        for port, mode in state.power_controls.items()
+        if mode == "auto" and delays.get(port, 1) > 0
     )
     if risky:
+        kernel = (
+            "disabled"
+            if (state.usbcore_autosuspend or 0) < 0
+            else f"{state.usbcore_autosuspend}"
+        )
         return Report(
             verdict="POWER_RISK",
             layer="power",
-            detail=f"autosuspend enabled on: {', '.join(risky)}",
+            detail=f"autosuspend active on: {', '.join(risky)} (kernel param {kernel})",
             fix_kind="host",
-            fix="set power/control=on (udev rule) to stop controller crashes",
+            fix="set power/control=on (udev rule) or boot with usbcore.autosuspend=-1",
         )
 
     return Report(

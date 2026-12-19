@@ -189,6 +189,8 @@ def gather(seats_file: str, console_url: str, samples: int, interval_s: float) -
         "frame_hashes": hashes,
         "frame_times": times,
         "power_controls": collectors.usb_power_states(),
+        "power_delays_ms": collectors.usb_power_delays(),
+        "usbcore_autosuspend": collectors.usbcore_autosuspend(),
     }
     return collected
 
