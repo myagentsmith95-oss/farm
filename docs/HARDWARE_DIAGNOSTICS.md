@@ -106,6 +106,14 @@ on port 8000:
   With the console service plus the rig-doctor timer, a reboot leaves the
   console running and the watchdog alerting if anything is wrong.
 
+**Seat tool**: `tools/seat_ctl.py --seat seat1 tap 540 1110` (display
+pixels 1080x2220) or `tap-full 960 540` (full-frame pixels mapped through
+the fresh frame's `X-Frame-Area`), plus `swipe ...` and `key HOME|BACK|ENTER|DEL`.
+It fetches a fresh console frame first, requires the console up, then opens
+the seat's board from `rig.yaml` and re-handshakes/re-sends RES. `--dry-run`
+shows the normalized action without touching the board; `--verify-change`
+fails if the frame did not change after the action.
+
 **Seat visual identity (HDMI-only)**: `rig.yaml` carries an optional
 `visual_id` per seat — expected dominant screen hue (circular mean over
 saturated phone pixels, OpenCV 0..179), tolerance and minimum saturation
