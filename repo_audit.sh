@@ -63,7 +63,7 @@ tests/console/__init__.py tests/console/test_stream.py tests/adapters/test_http_
 tests/__init__.py tests/contracts/__init__.py tests/adapters/__init__.py
 tests/adapters/test_esp32_serial.py tests/adapters/test_adb_backend.py tests/adapters/test_adb_capture.py
 tests/adapters/test_udev_discovery.py tests/adapters/test_uvc_cv2.py
-tests/tools/__init__.py tests/tools/test_diagnose_topology.py tests/tools/test_capture_evidence.py tests/tools/test_run_golden_vectors.py tests/tools/test_flash_firmware.py tests/tools/test_hid_desc_gate.py tests/tools/test_soak_watcher.py tests/tools/test_seed_corpus.py tests/tools/test_record_corpus.py tests/tools/test_park_seat.py tests/tools/test_uiautomator_check.py tests/tools/test_enroll_template.py tests/tools/test_log_track.py tests/tools/test_provenance.py tests/tools/test_rig_doctor.py
+tests/tools/__init__.py tests/tools/test_diagnose_topology.py tests/tools/test_capture_evidence.py tests/tools/test_run_golden_vectors.py tests/tools/test_flash_firmware.py tests/tools/test_hid_desc_gate.py tests/tools/test_soak_watcher.py tests/tools/test_seed_corpus.py tests/tools/test_record_corpus.py tests/tools/test_park_seat.py tests/tools/test_uiautomator_check.py tests/tools/test_enroll_template.py tests/tools/test_log_track.py tests/tools/test_provenance.py tests/tools/test_rig_watch.py tests/tools/test_rig_doctor.py
 tests/runner/__init__.py tests/runner/test_event_log.py tests/runner/test_find_tap.py tests/runner/test_loop.py tests/runner/test_resolvers.py tests/runner/test_navigate.py tests/runner/test_track.py tests/control/__init__.py tests/control/test_input_router.py tests/control/test_action_router.py tests/control/test_scenarios.py
 tests/capture/__init__.py tests/capture/test_settle.py
 tests/diag/__init__.py tests/diag/test_verdicts.py tests/diag/test_collectors.py tests/diag/test_repin.py
@@ -83,10 +83,10 @@ tests/contracts/events_suite.py tests/contracts/lease_suite.py tests/contracts/t
 tests/contracts/event_log_suite.py tests/contracts/test_fake_event_log.py
 repo_audit.sh src/farm/testing/invariants.py
 docs/farm-code-review-v1.md docs/farm-code-review-v2.md docs/farm-code-review-v3.md docs/farm-code-review-v4.md docs/farm-code-review-v5.md docs/farm-code-review-v6.md docs/KEYBOARD_HID_FINDINGS.md docs/farm-streaming-design.md docs/SEAT3_CHECKLIST.md
-adoption/.gitkeep firmware/esp32_seat/.gitkeep firmware/esp32_seat/hil_touch_updated.ino ops/systemd/.gitkeep probe/.gitkeep protocol/.gitkeep
+adoption/.gitkeep firmware/esp32_seat/.gitkeep firmware/esp32_seat/hil_touch_updated.ino ops/systemd/.gitkeep ops/systemd/farm-rig-doctor.service ops/systemd/farm-rig-doctor.timer probe/.gitkeep protocol/.gitkeep
 scenarios/.gitkeep services/maa_service/.gitkeep services/__init__.py services/maa_service/__init__.py services/maa_service/server.py services/maa_service/maa_engine.py services/maa_service/README.md services/maa_service/requirements.txt tests/services/__init__.py tests/services/test_maa_service.py tests/hardware/.gitkeep tests/input/.gitkeep
 tests/integration/.gitkeep tests/properties/.gitkeep tests/soak/.gitkeep tests/unit/.gitkeep tools/__init__.py tools/.gitkeep tools/probe_esp32.py tools/probe_capture.py
-tools/diagnose_topology.py tools/capture_evidence.py tools/run_golden_vectors.py tools/flash_firmware.py tools/soak_watcher.py tools/seed_corpus.py tools/record_corpus.py tools/park_seat.py tools/uiautomator_check.py tools/enroll_template.py tools/device_identity.py tools/log_track.py tools/provenance.py tools/rig_doctor.py
+tools/diagnose_topology.py tools/capture_evidence.py tools/run_golden_vectors.py tools/flash_firmware.py tools/soak_watcher.py tools/seed_corpus.py tools/record_corpus.py tools/park_seat.py tools/uiautomator_check.py tools/enroll_template.py tools/device_identity.py tools/log_track.py tools/provenance.py tools/rig_watch.py tools/rig_doctor.py
 seats/rig.yaml
 "
 MISSING=0
