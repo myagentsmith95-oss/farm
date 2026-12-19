@@ -1,0 +1,10 @@
+[Unit]
+Description=farm rig doctor watchdog tick
+
+[Service]
+Type=oneshot
+User=agent-smith
+WorkingDirectory=/home/agent-smith/Documents/farm
+Environment=DISPLAY=:0.0
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+ExecStart=/home/agent-smith/Documents/farm/.venv/bin/python tools/rig_watch.py --seats-file seats/rig.yaml --console http://127.0.0.1:8000
