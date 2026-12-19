@@ -1,0 +1,16 @@
+[Unit]
+Description=farm console (UVC capture + HTTP/WS)
+After=network.target
+
+[Service]
+Type=simple
+User=agent-smith
+WorkingDirectory=/home/agent-smith/Documents/farm
+ExecStart=/home/agent-smith/Documents/farm/.venv/bin/python -u -m farm.app --port 8000 --raw --seats-file seats/rig.yaml
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:/home/agent-smith/Documents/farm/var/log/console-current.log
+StandardError=append:/home/agent-smith/Documents/farm/var/log/console-current.log
+
+[Install]
+WantedBy=multi-user.target
