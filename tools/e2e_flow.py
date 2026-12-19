@@ -50,6 +50,27 @@ def frame_supplier(
     return supply
 
 
+def wait_until_visible(
+    fetch: Callable[[str, str], FrameView],
+    console_url: str,
+    seat_id: str,
+    app: str,
+    *,
+    attempts: int = 12,
+    poll_s: float = 0.4,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
+    """Poll fresh frames until the app icon resolves (drawer animation/lag safe)."""
+    resolver = TemplateResolver(app, library="icons")
+    for index in range(max(1, attempts)):
+        view = fetch(console_url, seat_id)
+        if resolver.resolve(_decode_gray(view.jpeg), view) is not None:
+            return True
+        if index < attempts - 1:
+            sleep(poll_s)
+    return False
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -99,19 +120,26 @@ def main(
             tap_display(*NAV_HOME)
             sleep(1.0)
             swipe_display(*DRAWER_SWIPE)
-            sleep(1.2)
-            steps = [
-                Step(
-                    resolver=TemplateResolver(args.app, library="icons"),
-                    expect="changed",
-                    tries=args.tries,
-                    settle_s=args.settle,
+            if wait_until_visible(
+                fetch_frame_fn, args.console, seat.device_id, args.app, sleep=sleep
+            ):
+                steps = [
+                    Step(
+                        resolver=TemplateResolver(args.app, library="icons"),
+                        expect="changed",
+                        tries=args.tries,
+                        settle_s=args.settle,
+                    )
+                ]
+                frames = frame_supplier(args.console, seat.device_id, fetch_frame_fn)
+                result = run_flow(
+                    frames, tap_display, steps, sleep=sleep, log_path=log_path
                 )
-            ]
-            frames = frame_supplier(args.console, seat.device_id, fetch_frame_fn)
-            result = run_flow(
-                frames, tap_display, steps, sleep=sleep, log_path=log_path
-            )
+            else:
+                print(
+                    f"target {args.app!r} not visible after drawer open",
+                    file=sys.stderr,
+                )
         except Exception as exc:  # noqa: BLE001 - never leave phone in app
             print(f"flow error: {exc}", file=sys.stderr)
         finally:
