@@ -206,8 +206,8 @@ def test_park_home_bypasses_guard_and_close_is_idempotent():
         closer=lambda: closed.append(True),
     )
     session.park_home(settle_s=0)
-    assert [type(a).__name__ for a in performer.actions] == ["Key"]
-    assert performer.actions[0].code.value == "HOME"
+    assert [type(a).__name__ for a in performer.actions] == ["Key", "Key"]
+    assert [a.code.value for a in performer.actions] == ["HOME", "HOME"]
     session.close()
     session.close()
     assert closed == [True]

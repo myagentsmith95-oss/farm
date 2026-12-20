@@ -138,6 +138,14 @@ class AppSession:
         self._closed = False
         self._last_snapshot: ScreenSnapshot | None = None
 
+    @property
+    def display_w(self) -> int:
+        return self._display_w
+
+    @property
+    def display_h(self) -> int:
+        return self._display_h
+
     def __enter__(self) -> "AppSession":
         return self
 
@@ -453,8 +461,13 @@ class AppSession:
             self._sleep(settle_s)
 
     def park_home(self, *, settle_s: float = 1.0) -> None:
-        """Best-effort recovery action; bypasses forbidden-screen guard."""
+        """Best-effort recovery action; bypasses forbidden-screen guard.
+
+        Two separated HOME presses: the first leaves an app (possibly back to
+        the launcher's last app-drawer page), the second lands on Home screen.
+        """
         try:
-            self.press_key(KeyCode.HOME, settle_s=settle_s, guard=False)
+            for _ in range(2):
+                self.press_key(KeyCode.HOME, settle_s=settle_s, guard=False)
         except Exception as exc:  # noqa: BLE001 - cleanup must not mask flow error
             self._record("park_home_failed", error=str(exc))
