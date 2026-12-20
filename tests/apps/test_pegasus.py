@@ -120,7 +120,7 @@ def test_parse_pegasus_offers_handles_connecting_stop_flag_and_dot_price():
         _det("09:00", x=746, y=525, w=80, h=35),
         _det("12:30", x=1092, y=525, w=80, h=35),
         _det("3h 30m", x=910, y=531, w=100, h=22),
-        _det("4.500.00 TL", x=1006, y=590, w=160, h=30),
+        _det("€4.500,00", x=1006, y=590, w=160, h=30),
     ]
     query = LegQuery("MOW", "AYT", DateRange(date(2027, 2, 15), date(2027, 2, 15)))
     offers = parse_pegasus_offers(
@@ -135,6 +135,7 @@ def test_parse_pegasus_offers_handles_connecting_stop_flag_and_dot_price():
     assert offers[0].origin.code == "VKO"
     assert offers[0].arrive_local.hour == 12
     assert offers[0].price.amount_minor == 450000
+    assert offers[0].price.currency == "EUR"
 
 
 class FakePegasusSession:
@@ -312,7 +313,9 @@ class FakePegasusSession:
 
 def test_pegasus_source_flows_guest_search_through_quote_source():
     session = FakePegasusSession()
-    source = PegasusQuoteSource(session, clock=lambda: _NOW)
+    source = PegasusQuoteSource(
+        session, clock=lambda: _NOW, manage_preferences=False
+    )
     assert isinstance(source, QuoteSource)
     query = LegQuery(
         "MOW",
@@ -340,7 +343,9 @@ def test_pegasus_source_flows_guest_search_through_quote_source():
 
 def test_pegasus_source_scrolls_calendar_to_target_month():
     session = FakePegasusSession(initial_month="January 2027")
-    source = PegasusQuoteSource(session, clock=lambda: _NOW)
+    source = PegasusQuoteSource(
+        session, clock=lambda: _NOW, manage_preferences=False
+    )
     query = LegQuery(
         "MOW",
         "AYT",
@@ -354,7 +359,9 @@ def test_pegasus_source_scrolls_calendar_to_target_month():
 
 def test_pegasus_source_applies_exact_local_constraints_after_parse():
     session = FakePegasusSession()
-    source = PegasusQuoteSource(session, clock=lambda: _NOW)
+    source = PegasusQuoteSource(
+        session, clock=lambda: _NOW, manage_preferences=False
+    )
     query = LegQuery(
         "MOW",
         "AYT",
@@ -368,7 +375,9 @@ def test_pegasus_source_applies_exact_local_constraints_after_parse():
 
 def test_pegasus_source_rejects_invalid_mvp_queries_and_missing_form():
     session = FakePegasusSession()
-    source = PegasusQuoteSource(session, clock=lambda: _NOW)
+    source = PegasusQuoteSource(
+        session, clock=lambda: _NOW, manage_preferences=False
+    )
     with pytest.raises(PegasusUnsupportedQuery, match="single-day"):
         source.quotes(
             LegQuery("MOW", "AYT", DateRange(date(2027, 2, 1), date(2027, 2, 28)))
@@ -387,9 +396,111 @@ def test_pegasus_source_rejects_invalid_mvp_queries_and_missing_form():
             LegQuery("MOW", "XXX", DateRange(date(2027, 2, 15), date(2027, 2, 15)))
         )
     missing_form = PegasusQuoteSource(
-        FakePegasusSession(start_state="unknown"), clock=lambda: _NOW
+        FakePegasusSession(start_state="unknown"),
+        clock=lambda: _NOW,
+        manage_preferences=False,
     )
     with pytest.raises(PegasusAutomationError, match="search form"):
         missing_form.quotes(
             LegQuery("MOW", "AYT", DateRange(date(2027, 2, 15), date(2027, 2, 15)))
         )
+
+
+class FakePrefsSession:
+    def __init__(self, *, language="Turkish", currency="TL") -> None:
+        self.state = "form"
+        self.language = language
+        self.currency = currency
+        self.actions: list[str] = []
+        self.display_w = 1080
+        self.display_h = 2220
+
+    def _dets(self):
+        if self.state == "form":
+            return [_det("SEARCH CHEAP FLIGHTS", x=840, y=800, w=240, h=26)]
+        if self.state == "more":
+            return [_det("More", x=900, y=50), _det("Settings", x=768, y=142)]
+        if self.state == "settings":
+            return [
+                _det("Settings", x=900, y=50),
+                _det("Language Selection", x=776, y=150),
+                _det(self.language, x=776, y=182),
+                _det("Currency", x=772, y=248),
+                _det(self.currency, x=776, y=283),
+                _det("Home", x=740, y=992),
+            ]
+        if self.state == "language_sheet":
+            return [
+                _det("Language Selection", x=728, y=700),
+                _det("Turkish", x=788, y=850),
+                _det("English", x=788, y=920),
+            ]
+        return [
+            _det("Currency", x=726, y=726),
+            _det("DKK", x=1048, y=786),
+            _det("TL", x=818, y=790),
+            _det("EUR", x=816, y=851),
+            _det("USD", x=930, y=980),
+        ]
+
+    def snapshot(self):
+        view = _view()
+        return ScreenSnapshot(
+            view=view,
+            frame=FrameImage.from_view(view),
+            detections=tuple(self._dets()),
+        )
+
+    def wait_for(self, anchor, *, timeout_s=10.0, poll_s=0.5):
+        snap = self.snapshot()
+        text = anchor.query if hasattr(anchor, "query") else str(anchor)
+        if snap.matching_text(text, mode="contains") is None:
+            raise AssertionError(
+                f"fake wait_for missing {text!r} in state {self.state}"
+            )
+        return snap
+
+    def tap_text(self, query, **kwargs):
+        self.actions.append(query)
+        if self.state == "form" and query == "More":
+            self.state = "more"
+        elif self.state == "more" and query == "Settings":
+            self.state = "settings"
+        elif self.state == "settings" and query == "Language Selection":
+            self.state = "language_sheet"
+        elif self.state == "language_sheet" and query == "English":
+            self.language = "English"
+            self.state = "settings"
+        elif self.state == "settings" and query == "Currency":
+            self.state = "currency_sheet"
+        elif self.state == "currency_sheet" and query == "EUR":
+            self.currency = "EUR"
+            self.state = "settings"
+        elif self.state == "settings" and query == "Home":
+            self.state = "form"
+
+
+def test_pegasus_ensure_preferences_selects_english_and_eur():
+    session = FakePrefsSession(language="Turkish", currency="TL")
+    source = PegasusQuoteSource(session, clock=lambda: _NOW)
+    source.ensure_preferences()
+    assert session.language == "English"
+    assert session.currency == "EUR"
+    assert session.state == "form"
+    assert session.actions == [
+        "More",
+        "Settings",
+        "Language Selection",
+        "English",
+        "Currency",
+        "EUR",
+        "Home",
+    ]
+
+
+def test_pegasus_ensure_preferences_is_idempotent_when_already_set():
+    session = FakePrefsSession(language="English", currency="EUR")
+    source = PegasusQuoteSource(session, clock=lambda: _NOW)
+    source.ensure_preferences()
+    assert session.actions == ["More", "Settings", "Home"]
+    assert session.state == "form"

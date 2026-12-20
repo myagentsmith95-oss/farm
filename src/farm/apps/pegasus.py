@@ -51,8 +51,11 @@ _EN_MONTHS: dict[str, int] = {
 _MONTH_HEADER_RE = re.compile(r"^([a-z]+)\s+(20\d{2})$", re.IGNORECASE)
 _TIME_RE = re.compile(r"^\d{2}:\d{2}$")
 _DURATION_RE = re.compile(r"(\d+)\s*h\s*(\d+)\s*m", re.IGNORECASE)
-_PRICE_RE = re.compile(
+_PRICE_SUFFIX_RE = re.compile(
     r"(\d[\d.,\s]*?)\s*(TL|TRY|₽|RUB|USD|\$|EUR|€)", re.IGNORECASE
+)
+_PRICE_PREFIX_RE = re.compile(
+    r"(TL|TRY|₽|RUB|USD|\$|EUR|€)\s*(\d[\d.,\s]*)", re.IGNORECASE
 )
 _CURRENCIES: dict[str, str] = {
     "TL": "TRY",
@@ -114,6 +117,14 @@ PEGASUS_PLACES: dict[str, PegasusPlace] = {
 
 def _normalize_text(value: str) -> str:
     return value.strip().casefold()
+
+
+def _has_exact(snapshot: ScreenSnapshot, value: str) -> bool:
+    wanted = value.strip().casefold()
+    return any(
+        det.text and det.text.strip().casefold() == wanted
+        for det in snapshot.detections
+    )
 
 
 def _detection_center_y(det: Detection) -> float:
@@ -181,13 +192,19 @@ def _parse_amount_minor(raw: str) -> int | None:
 
 
 def _price_from_text(text: str) -> tuple[int, str] | None:
-    match = _PRICE_RE.fullmatch(text.strip())
-    if match is None:
-        return None
-    currency = _CURRENCIES.get(match.group(2).upper())
+    cleaned = text.strip()
+    suffix = _PRICE_SUFFIX_RE.fullmatch(cleaned)
+    if suffix is not None:
+        amount_raw, currency_raw = suffix.group(1), suffix.group(2)
+    else:
+        prefix = _PRICE_PREFIX_RE.fullmatch(cleaned)
+        if prefix is None:
+            return None
+        currency_raw, amount_raw = prefix.group(1), prefix.group(2)
+    currency = _CURRENCIES.get(currency_raw.upper())
     if currency is None:
         return None
-    amount_minor = _parse_amount_minor(match.group(1))
+    amount_minor = _parse_amount_minor(amount_raw)
     if amount_minor is None:
         return None
     return (amount_minor, currency)
@@ -389,12 +406,14 @@ class PegasusQuoteSource:
         *,
         places: Mapping[str, PegasusPlace] | None = None,
         clock: Callable[[], datetime] | None = None,
+        manage_preferences: bool = True,
     ) -> None:
         self._session = session
         self._places = {
             key.upper(): value for key, value in (places or PEGASUS_PLACES).items()
         }
         self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._manage_preferences = manage_preferences
 
     def _now(self) -> datetime:
         value = self._clock()
@@ -475,6 +494,47 @@ class PegasusQuoteSource:
             )
         )
 
+    def ensure_preferences(self) -> None:
+        """Ensure Pegasus app language is English and currency is EUR."""
+        session = self._session
+        session.tap_text(
+            "More",
+            exact=True,
+            timeout_s=_WAIT_S,
+            region=(0.0, 0.80, 1.0, 1.0),
+        )
+        session.wait_for("Settings", timeout_s=_WAIT_S)
+        session.tap_text("Settings", exact=True, timeout_s=_WAIT_S)
+        session.wait_for("Language Selection", timeout_s=_WAIT_S)
+        snapshot = session.snapshot()
+        if not _has_exact(snapshot, "English"):
+            session.tap_text("Language Selection", exact=True, timeout_s=_WAIT_S)
+            session.wait_for("Turkish", timeout_s=_WAIT_S)
+            session.tap_text("English", exact=True, timeout_s=_WAIT_S)
+            snapshot = session.wait_for("English", timeout_s=_WAIT_S)
+        if not _has_exact(snapshot, "EUR"):
+            session.tap_text("Currency", exact=True, timeout_s=_WAIT_S)
+            session.wait_for("EUR", timeout_s=_WAIT_S)
+            session.tap_text(
+                "EUR",
+                exact=True,
+                timeout_s=_WAIT_S,
+                region=(0.0, 0.60, 1.0, 0.95),
+            )
+            snapshot = session.wait_for("EUR", timeout_s=_WAIT_S)
+        snapshot = session.snapshot()
+        if not (_has_exact(snapshot, "English") and _has_exact(snapshot, "EUR")):
+            raise PegasusAutomationError(
+                "Pegasus preferences were not confirmed as English/EUR"
+            )
+        session.tap_text(
+            "Home",
+            exact=True,
+            timeout_s=_WAIT_S,
+            region=(0.0, 0.80, 1.0, 1.0),
+        )
+        session.wait_for("SEARCH CHEAP FLIGHTS", timeout_s=_WAIT_S)
+
     def _select_route(self, origin: PegasusPlace, destination: PegasusPlace) -> None:
         self._session.tap_target(
             TextTarget(
@@ -484,9 +544,9 @@ class PegasusQuoteSource:
             )
         )
         self._session.wait_for("Select Route", timeout_s=_WAIT_S)
-        self._fill_place(origin, y0=0.10, y1=0.21)
+        self._fill_place(origin, y0=0.12, y1=0.20)
         self._session.wait_for("Select Route", timeout_s=_WAIT_S)
-        self._fill_place(destination, y0=0.21, y1=0.32)
+        self._fill_place(destination, y0=0.22, y1=0.28)
         self._session.wait_for("SEARCH CHEAP FLIGHTS", timeout_s=_WAIT_S)
 
     def _scroll_calendar(self, direction: str, *, distance: str) -> None:
@@ -593,6 +653,8 @@ class PegasusQuoteSource:
         origin_place = self._place(query.origin)
         destination_place = self._place(query.destination)
         self._ensure_search_form()
+        if self._manage_preferences:
+            self.ensure_preferences()
         self._select_route(origin_place, destination_place)
         self._tap_top_exact("One-way")
         self._select_date(day)
@@ -614,6 +676,8 @@ class PegasusQuoteSource:
                 "no flight cards parsed from Pegasus results"
             )
         exact_offers = filter_offers(offers, query)
+        currencies = sorted({offer.price.currency for offer in exact_offers})
+        currency_text = ",".join(currencies) if currencies else "none"
         return QuoteBatch(
             source=self.name,
             query=query,
@@ -623,7 +687,8 @@ class PegasusQuoteSource:
                 searched_dates=(day,),
                 notes=(
                     "PegasusQuoteSource MVP: single day per call; visible result cards only; "
-                    "exact constraints applied locally; prices in displayed app currency (TRY/TL)",
+                    "exact constraints applied locally; prices in displayed app currency "
+                    f"({currency_text})",
                 ),
                 filters_approximate=True,
             ),
