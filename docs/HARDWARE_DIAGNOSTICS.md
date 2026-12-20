@@ -132,7 +132,11 @@ the snapshot's own JPEG when present so color/OCR see real pixels). Callers:
 receipts), `TemplateResolver` compatibility name, `expect_target`/
 `expect_target_absent`, `expect_present`/`expect_absent`, `closed_tap`. Own
 the subprocess lifecycle and always `recognition.close()` (see
-`tools/e2e_flow.py --text`).
+`tools/e2e_flow.py --text`). For Russian/Cyrillic UIs, `TextTarget` takes
+`model="ru"` (PP-OCRv5 Cyrillic in `var/maa/bundle_v6/model/ocr/ru`); Cyrillic
+queries route to `ru` automatically — use explicit `model="ru"` for
+Latin/regex full-screen scans of Russian screens (`TextTarget(".", mode="regex",
+model="ru")`).
 
 **OCR text flow example**: `.venv/bin/python tools/e2e_flow.py --seat seat2
 --text "Tap for weather info" --settle 4 --tries 1` — Home -> poll OCR target
