@@ -162,8 +162,8 @@ def test_already_open_quotes_logs_receipt_and_parks_home(tmp_path, capsys):
     )
     assert code == 0
     assert source.queries and source.queries[0].dates.start.isoformat() == "2027-01-09"
-    assert [type(a) for a in backend.actions] == [Key]
-    assert backend.actions[0].code.value == "HOME"
+    assert [type(a) for a in backend.actions] == [Key, Key]
+    assert [a.code.value for a in backend.actions] == ["HOME", "HOME"]
     assert backend.closed is True
     assert recognition.closed is True
     summary = json.loads(log.read_text().splitlines()[0])
@@ -198,10 +198,15 @@ def test_launch_flow_opens_drawer_taps_tutu_and_parks(tmp_path):
     )
     assert code == 0
     kinds = [type(a) for a in backend.actions]
-    assert kinds == [Key, Swipe, Tap, Key]
-    assert isinstance(backend.actions[1], Swipe)
-    assert isinstance(backend.actions[2], Tap)
-    assert [a.code.value for a in backend.actions if isinstance(a, Key)] == ["HOME", "HOME"]
+    assert kinds == [Key, Key, Swipe, Tap, Key, Key]
+    assert isinstance(backend.actions[2], Swipe)
+    assert isinstance(backend.actions[3], Tap)
+    assert [a.code.value for a in backend.actions if isinstance(a, Key)] == [
+        "HOME",
+        "HOME",
+        "HOME",
+        "HOME",
+    ]
 
 
 def test_forbidden_screen_error_fails_closed_but_parks_home(tmp_path, capsys):
@@ -228,7 +233,10 @@ def test_forbidden_screen_error_fails_closed_but_parks_home(tmp_path, capsys):
         sleep=lambda s: None,
     )
     assert code == 1
-    assert [a.code.value for a in backend.actions if isinstance(a, Key)] == ["HOME"]
+    assert [a.code.value for a in backend.actions if isinstance(a, Key)] == [
+        "HOME",
+        "HOME",
+    ]
     summary = json.loads(log.read_text().splitlines()[0])
     assert summary["ok"] is False
     assert "Выберите тариф" in summary["error"]

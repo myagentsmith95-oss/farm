@@ -1,0 +1,395 @@
+"""Pegasus adapter: English screen flow, calendar scrolling and card parser."""
+
+from __future__ import annotations
+
+import re
+from datetime import date, datetime, time, timezone
+
+import cv2
+import numpy as np
+import pytest
+
+from farm.apps.pegasus import (
+    PEGASUS_PLACES,
+    PegasusAutomationError,
+    PegasusQuoteSource,
+    PegasusUnsupportedQuery,
+    parse_pegasus_offers,
+)
+from farm.apps.session import ScreenSnapshot
+from farm.travel.model import Cabin, DateRange, LegQuery, TimeWindow
+from farm.travel.sources import QuoteSource
+from farm.vision.frames import FrameView
+from farm.vision.recognition import Detection, FrameImage, TextTarget
+
+_IMG = np.zeros((20, 20, 3), dtype=np.uint8)
+_OK, _BUF = cv2.imencode(".jpg", _IMG)
+assert _OK
+_JPEG = _BUF.tobytes()
+_NOW = datetime(2027, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+
+def _view(area=(713, 0, 1206, 1079), captured_ns=321):
+    return FrameView(
+        jpeg=_JPEG,
+        width=1920,
+        height=1080,
+        area=area,
+        source="TEST",
+        captured_ns=captured_ns,
+    )
+
+
+def _det(text, *, x=740, y=300, w=60, h=26, score=0.99):
+    return Detection(
+        box=(x, y, w, h), score=score, text=text, label=text, engine="fake"
+    )
+
+
+def _snap(dets, area=(713, 0, 1206, 1079)):
+    view = _view(area)
+    return ScreenSnapshot(
+        view=view, frame=FrameImage.from_view(view), detections=tuple(dets)
+    )
+
+
+def _results_dets():
+    return [
+        _det("Departure Flights", x=860, y=53, w=196, h=34),
+        _det("15 Feb, Mon", x=906, y=115, w=110, h=27),
+        _det("6,948.00 TL", x=746, y=144, w=98, h=22),
+        _det("Direct Flights", x=730, y=424, w=110, h=22),
+        _det("VKO", x=746, y=615, w=40, h=24),
+        _det("AYT", x=1134, y=615, w=38, h=24),
+        _det("Direct Flight", x=916, y=621, w=88, h=22),
+        _det("08:45", x=1092, y=641, w=80, h=37),
+        _det("04:10", x=746, y=643, w=80, h=35),
+        _det("4h 35m", x=910, y=649, w=102, h=22),
+        _det("6,948.00 TL", x=1006, y=724, w=164, h=28),
+        _det("AYT", x=1134, y=802, w=38, h=25),
+        _det("Direct Flight", x=916, y=810, w=90, h=21),
+        _det("15:20", x=746, y=829, w=80, h=36),
+        _det("19:55", x=1094, y=829, w=78, h=38),
+        _det("4h 35m", x=928, y=837, w=84, h=20),
+        _det("6,948.00 TL", x=1004, y=909, w=168, h=34),
+        _det("Connecting Flights", x=730, y=988, w=150, h=22),
+    ]
+
+
+def test_parse_pegasus_offers_extracts_visible_cards():
+    query = LegQuery(
+        "MOW",
+        "AYT",
+        DateRange(date(2027, 2, 15), date(2027, 2, 15)),
+        direct_only=True,
+    )
+    offers = parse_pegasus_offers(
+        _snap(_results_dets()),
+        query=query,
+        origin_airport=PEGASUS_PLACES["MOW"].fallback_airport,
+        destination_airport=PEGASUS_PLACES["AYT"].fallback_airport,
+        retrieved_at=_NOW,
+    )
+    assert len(offers) == 2
+    first, second = offers
+    assert first.source == "pegasus"
+    assert first.carrier == "Pegasus Airlines"
+    assert first.origin.code == "VKO"
+    assert first.destination.code == "AYT"
+    assert first.depart_local.isoformat() == "2027-02-15T04:10:00+03:00"
+    assert first.arrive_local.isoformat() == "2027-02-15T08:45:00+03:00"
+    assert first.price.amount_minor == 694800
+    assert first.price.currency == "TRY"
+    assert first.stops == 0
+    assert first.baggage.checked_included is False
+    assert first.passengers == 1
+    assert first.cabin == Cabin.ECONOMY
+    assert first.retrieved_at == _NOW
+    assert first.evidence_ref == "pegasus-frame:321"
+    assert first.confidence == pytest.approx(0.99)
+    assert second.depart_local.isoformat() == "2027-02-15T15:20:00+03:00"
+    assert second.arrive_local.isoformat() == "2027-02-15T19:55:00+03:00"
+    assert second.price.amount_minor == 694800
+
+
+def test_parse_pegasus_offers_handles_connecting_stop_flag_and_dot_price():
+    dets = [
+        _det("BAY", x=746, y=500, w=40, h=24),
+        _det("ESB", x=1134, y=500, w=38, h=24),
+        _det("1 Stop", x=920, y=505, w=70, h=22),
+        _det("09:00", x=746, y=525, w=80, h=35),
+        _det("12:30", x=1092, y=525, w=80, h=35),
+        _det("3h 30m", x=910, y=531, w=100, h=22),
+        _det("4.500.00 TL", x=1006, y=590, w=160, h=30),
+    ]
+    query = LegQuery("MOW", "AYT", DateRange(date(2027, 2, 15), date(2027, 2, 15)))
+    offers = parse_pegasus_offers(
+        _snap(dets),
+        query=query,
+        origin_airport=PEGASUS_PLACES["MOW"].fallback_airport,
+        destination_airport=PEGASUS_PLACES["AYT"].fallback_airport,
+        retrieved_at=_NOW,
+    )
+    assert len(offers) == 1
+    assert offers[0].stops == 1
+    assert offers[0].origin.code == "VKO"
+    assert offers[0].arrive_local.hour == 12
+    assert offers[0].price.amount_minor == 450000
+
+
+class FakePegasusSession:
+    def __init__(self, *, start_state="form", initial_month="February 2027"):
+        self.state = start_state
+        self.route_from: str | None = None
+        self.route_to: str | None = None
+        self.focus_field: str | None = None
+        self.typed = ""
+        self.selected_day: int | None = None
+        self.form_date: str | None = None
+        self.calendar_header = initial_month
+        self.search_day = 15
+        self.actions: list[tuple[str, object]] = []
+        self.waits: list[object] = []
+        self.display_w = 1080
+        self.display_h = 2220
+
+    def _form_dets(self):
+        dets = [
+            _det("SEARCH CHEAP FLIGHTS", x=840, y=744, w=238, h=26),
+            _det("One-way", x=1000, y=408, w=64, h=22),
+            _det("Departure date", x=746, y=583, w=144, h=22),
+        ]
+        if self.route_from is None:
+            dets.append(_det("From", x=748, y=482, w=56, h=26))
+        else:
+            dets.append(_det("Moscow-Vnukovo", x=748, y=480, w=134, h=20))
+        if self.form_date is not None:
+            dets.append(_det(self.form_date, x=750, y=605, w=110, h=22))
+        return dets
+
+    def _route_dets(self):
+        dets = [
+            _det("Select Route", x=886, y=55, w=146, h=28),
+            _det("From", x=726, y=131, w=52, h=23),
+            _det("To", x=726, y=214, w=28, h=24),
+        ]
+        if self.route_from is None:
+            dets.append(_det("Make a Selection", x=734, y=166, w=148, h=22))
+        else:
+            dets.append(_det("Moscow-Vnukovo", x=734, y=166, w=154, h=24))
+            if self.route_to is None:
+                dets.append(_det("Make a Selection", x=734, y=252, w=150, h=27))
+            else:
+                dets.append(_det("Antalya", x=734, y=252, w=80, h=24))
+        if self.typed:
+            dets.append(_det(self.typed, x=730, y=248, w=90, h=28))
+            dets.append(_det("Search Results", x=730, y=464, w=148, h=22))
+            if self.typed == "Moscow":
+                dets.append(_det("Moscow-Vnukovo", x=730, y=510, w=148, h=22))
+            else:
+                dets.append(_det("Antalya", x=728, y=510, w=70, h=28))
+                dets.append(_det("Türkiye", x=728, y=538, w=66, h=27))
+        return dets
+
+    def _calendar_dets(self):
+        dets = [
+            _det("Date Selection", x=876, y=55, w=166, h=28),
+            _det("Departure Date", x=894, y=222, w=132, h=22),
+            _det("Confirm Date", x=898, y=976, w=122, h=22),
+        ]
+        if self.calendar_header == "February 2027":
+            dets.append(_det("February 2027", x=728, y=540, w=126, h=27))
+            dets.append(_det(str(self.search_day), x=814, y=748, w=32, h=28))
+        elif self.calendar_header == "January 2027":
+            dets.append(_det("January 2027", x=726, y=730, w=118, h=28))
+            dets.append(_det("9", x=820, y=811, w=16, h=22))
+        if self.selected_day is not None and self.form_date:
+            dets.append(_det(f"Dep - {self.form_date}", x=882, y=218, w=154, h=28))
+        return dets
+
+    def _snapshot(self):
+        if self.state == "form":
+            dets = self._form_dets()
+        elif self.state == "route":
+            dets = self._route_dets()
+        elif self.state == "calendar":
+            dets = self._calendar_dets()
+        elif self.state == "results":
+            dets = _results_dets()
+        else:
+            dets = [_det("Unknown screen", x=760, y=400, w=120, h=22)]
+        view = _view()
+        return ScreenSnapshot(
+            view=view,
+            frame=FrameImage.from_view(view),
+            detections=tuple(dets),
+        )
+
+    def snapshot(self):
+        return self._snapshot()
+
+    def wait_for(self, anchor, *, timeout_s=10.0, poll_s=0.5):
+        self.waits.append(anchor)
+        snap = self._snapshot()
+        if isinstance(anchor, TextTarget):
+            text = anchor.query
+            if anchor.mode == "regex":
+                found = any(
+                    det.text
+                    and re.search(text, det.text, re.IGNORECASE) is not None
+                    for det in snap.detections
+                )
+            else:
+                found = snap.matching_text(text, mode=anchor.mode) is not None
+        else:
+            text = str(anchor)
+            found = snap.matching_text(text, mode="contains") is not None
+        if not found:
+            raise AssertionError(
+                f"fake wait_for missing {text!r} in state {self.state}"
+            )
+        return snap
+
+    def tap_target(self, target, **kwargs):
+        query = target.query if hasattr(target, "query") else str(target)
+        self.actions.append(("tap_target", query))
+        if self.state == "form" and "Moscow-Vnukovo" in query:
+            self.state = "route"
+        elif self.state == "route" and query == "Moscow-Vnukovo":
+            self.route_from = "Moscow-Vnukovo"
+            self.typed = ""
+            self.focus_field = None
+        elif self.state == "route" and query == "Antalya":
+            self.route_to = "Antalya"
+            self.typed = ""
+            self.focus_field = None
+            self.state = "form"
+
+    def tap_text(self, query, **kwargs):
+        self.actions.append(("tap_text", query))
+        if self.state == "route" and query == "Make a Selection":
+            self.focus_field = "from" if self.route_from is None else "to"
+            self.typed = ""
+        elif self.state == "form" and query == "Departure date":
+            self.state = "calendar"
+        elif self.state == "calendar" and query == "Confirm Date":
+            day = self.selected_day or self.search_day
+            self.form_date = f"{day:02d}.02.2027"
+            self.state = "form"
+        elif self.state == "form" and query == "SEARCH CHEAP FLIGHTS":
+            self.state = "results"
+
+    def type_text(self, value, **kwargs):
+        self.actions.append(("type_text", value))
+        self.typed = value
+
+    def tap_display(self, dx, dy, **kwargs):
+        self.actions.append(("tap_display", (round(dx), round(dy))))
+
+    def press_key(self, code, count=1, **kwargs):
+        self.actions.append(
+            ("press_key", getattr(code, "value", str(code)), count)
+        )
+
+    def tap_detection(self, detection, snapshot=None, **kwargs):
+        self.actions.append(("tap_detection", detection.text))
+        if self.state == "calendar" and detection.text and detection.text.isdigit():
+            self.selected_day = int(detection.text)
+            day = self.selected_day
+            self.form_date = f"{day:02d}.02.2027"
+
+    def swipe_display(self, x1, y1, x2, y2, duration_ms=300, **kwargs):
+        self.actions.append(("swipe", (round(x1), round(y1), round(x2), round(y2))))
+        if self.state == "calendar" and y2 < y1:
+            self.calendar_header = "February 2027"
+
+    def park_home(self, **kwargs):
+        self.actions.append(("park_home", None))
+
+    def close(self):
+        pass
+
+
+def test_pegasus_source_flows_guest_search_through_quote_source():
+    session = FakePegasusSession()
+    source = PegasusQuoteSource(session, clock=lambda: _NOW)
+    assert isinstance(source, QuoteSource)
+    query = LegQuery(
+        "MOW",
+        "AYT",
+        DateRange(date(2027, 2, 15), date(2027, 2, 15)),
+        direct_only=True,
+    )
+    batch = source.quotes(query)
+    assert batch.source == "pegasus"
+    assert batch.query == query
+    assert batch.retrieved_at == _NOW
+    assert len(batch.offers) == 2
+    assert batch.offers[0].depart_local.date() == date(2027, 2, 15)
+    assert batch.offers[0].price.currency == "TRY"
+    assert batch.coverage.requested_dates == (date(2027, 2, 15),)
+    assert batch.coverage.searched_dates == (date(2027, 2, 15),)
+    assert batch.coverage.filters_approximate is True
+    assert "single day" in batch.coverage.notes[0]
+    assert "TRY" in batch.coverage.notes[0]
+    assert ("type_text", "Moscow") in session.actions
+    assert ("type_text", "Antalya") in session.actions
+    assert ("tap_detection", "15") in session.actions
+    assert ("tap_detection", "One-way") in session.actions
+
+
+def test_pegasus_source_scrolls_calendar_to_target_month():
+    session = FakePegasusSession(initial_month="January 2027")
+    source = PegasusQuoteSource(session, clock=lambda: _NOW)
+    query = LegQuery(
+        "MOW",
+        "AYT",
+        DateRange(date(2027, 2, 15), date(2027, 2, 15)),
+    )
+    batch = source.quotes(query)
+    assert len(batch.offers) == 2
+    assert any(action[0] == "swipe" for action in session.actions)
+    assert ("tap_detection", "15") in session.actions
+
+
+def test_pegasus_source_applies_exact_local_constraints_after_parse():
+    session = FakePegasusSession()
+    source = PegasusQuoteSource(session, clock=lambda: _NOW)
+    query = LegQuery(
+        "MOW",
+        "AYT",
+        DateRange(date(2027, 2, 15), date(2027, 2, 15)),
+        departure_window=TimeWindow(time(9, 0), time(12, 0)),
+    )
+    batch = source.quotes(query)
+    assert batch.offers == ()
+    assert batch.coverage.requested_dates == (date(2027, 2, 15),)
+
+
+def test_pegasus_source_rejects_invalid_mvp_queries_and_missing_form():
+    session = FakePegasusSession()
+    source = PegasusQuoteSource(session, clock=lambda: _NOW)
+    with pytest.raises(PegasusUnsupportedQuery, match="single-day"):
+        source.quotes(
+            LegQuery("MOW", "AYT", DateRange(date(2027, 2, 1), date(2027, 2, 28)))
+        )
+    with pytest.raises(PegasusUnsupportedQuery, match="passenger"):
+        source.quotes(
+            LegQuery(
+                "MOW",
+                "AYT",
+                DateRange(date(2027, 2, 15), date(2027, 2, 15)),
+                passengers=2,
+            )
+        )
+    with pytest.raises(PegasusUnsupportedQuery, match="place"):
+        source.quotes(
+            LegQuery("MOW", "XXX", DateRange(date(2027, 2, 15), date(2027, 2, 15)))
+        )
+    missing_form = PegasusQuoteSource(
+        FakePegasusSession(start_state="unknown"), clock=lambda: _NOW
+    )
+    with pytest.raises(PegasusAutomationError, match="search form"):
+        missing_form.quotes(
+            LegQuery("MOW", "AYT", DateRange(date(2027, 2, 15), date(2027, 2, 15)))
+        )
