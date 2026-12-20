@@ -18,7 +18,12 @@ from pathlib import Path
 import numpy as np
 
 from farm.vision.frames import FrameView
-from farm.vision.recognition import FrameImage, Recognition, TemplateTarget
+from farm.vision.recognition import (
+    FrameImage,
+    Recognition,
+    Target,
+    TemplateTarget,
+)
 
 Fetch = Callable[[], tuple[np.ndarray, FrameView]]
 Tap = Callable[[float, float], None]
@@ -58,7 +63,8 @@ def expect_present(
     instead of squinting. Below threshold (or variance floor) reports a
     clean miss with score 0.0 — never a guess.
     """
-    hits = _RECOGNITION.resolve(
+    return expect_target(
+        frame_gray,
         TemplateTarget(
             name=name,
             library=library,
@@ -66,7 +72,19 @@ def expect_present(
             region=region,
             library_dir=library_dir,
         ),
-        FrameImage.from_gray(frame_gray),
+    )
+
+
+def expect_target(
+    frame_gray: np.ndarray,
+    target: Target,
+    view: FrameView | None = None,
+    recognition: Recognition | None = None,
+) -> dict[str, float | bool]:
+    """Any Recognition target present? {present, score}; clean miss score 0."""
+    rec = recognition or _RECOGNITION
+    hits = rec.resolve(
+        target, FrameImage.from_gray_or_view(frame_gray, view)
     )
     if not hits:
         return {"present": False, "score": 0.0}
@@ -90,6 +108,16 @@ def expect_absent(
         region=region,
         library_dir=library_dir,
     )
+    return {"absent": not present["present"]}
+
+
+def expect_target_absent(
+    frame_gray: np.ndarray,
+    target: Target,
+    view: FrameView | None = None,
+    recognition: Recognition | None = None,
+) -> dict[str, bool]:
+    present = expect_target(frame_gray, target, view, recognition)
     return {"absent": not present["present"]}
 
 
@@ -133,7 +161,7 @@ def closed_tap(
                 region=region,
                 library_dir=library_dir,
             ),
-            FrameImage.from_gray(gray, view),
+            FrameImage.from_gray_or_view(gray, view),
         )
         if not hits:
             return {

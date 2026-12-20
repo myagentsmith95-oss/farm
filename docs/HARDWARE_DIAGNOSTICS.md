@@ -121,11 +121,24 @@ shows the normalized action without touching the board; `--verify-change`
 fails if the frame did not change after the action.
 
 **Recognition seam**: `farm.vision.recognition.Recognition` is the one
-caller-facing recognition interface — `resolve(TemplateTarget(...), FrameImage)`
-returns `Detection` (full-frame box, score, label, engine, latency) or `[]`
-on a clean miss. Engines sit behind an internal seam (`OpenCVTemplateEngine`
-today; Maa/other adapters later), `TemplateResolver`/expectations/`closed_tap`
-are compatibility adapters over it, and frames decode once to BGR + gray.
+caller-facing recognition interface — `resolve(Target, FrameImage)` where
+Target is `TemplateTarget` (enrolled OpenCV template, local/fast),
+`TextTarget` (OCR), `FeatureTarget`, `ColorTarget`, or `AllOfTarget`/`AnyOfTarget`
+composites (Maa subprocess via `MaaProcessEngine.from_repo_root(root)`). Returns
+`Detection` (full-frame box, score, text/label, engine, latency) or `[]` on a
+clean miss. `FrameImage` decodes once to BGR + gray (`from_gray_or_view` uses
+the snapshot's own JPEG when present so color/OCR see real pixels). Callers:
+`RecognitionResolver` (any target as a `run_flow` resolver; metadata flows into
+receipts), `TemplateResolver` compatibility name, `expect_target`/
+`expect_target_absent`, `expect_present`/`expect_absent`, `closed_tap`. Own
+the subprocess lifecycle and always `recognition.close()` (see
+`tools/e2e_flow.py --text`).
+
+**OCR text flow example**: `.venv/bin/python tools/e2e_flow.py --seat seat2
+--text "Tap for weather info" --settle 4 --tries 1` — Home -> poll OCR target
+-> `run_flow` tap + changed proof (receipt includes text/engine/latency) ->
+park Home; closes Maa process. Live-proven on both seats (seat-2 weather
+0.9994, seat-1 "East London" 0.9997).
 
 **Seat visual identity (HDMI-only)**: `rig.yaml` carries an optional
 `visual_id` per seat — expected dominant screen hue (circular mean over

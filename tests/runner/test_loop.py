@@ -170,6 +170,34 @@ def test_expect_honors_region_and_library():
     assert expect_present(_gray(f"{SCENES}/accept.png"), "accept")["present"] is True
 
 
+class _StubTargetRecognition:
+    def __init__(self, hits):
+        self.hits = hits
+        self.calls = []
+
+    def resolve(self, target, frame):
+        self.calls.append(target)
+        return self.hits
+
+
+def test_expect_target_text_present_and_absent():
+    from farm.runner.loop import expect_target, expect_target_absent
+    from farm.vision.recognition import Detection, TextTarget
+
+    target = TextTarget("Continue")
+    rec = _StubTargetRecognition([
+        Detection(box=(1, 2, 3, 4), score=0.9, text="Continue", engine="maa")
+    ])
+    gray = np.zeros((10, 10), dtype=np.uint8)
+    present = expect_target(gray, target, recognition=rec)
+    assert present["present"] is True
+    assert present["score"] == 0.9
+    assert expect_target_absent(gray, target, recognition=rec)["absent"] is False
+    empty = _StubTargetRecognition([])
+    assert expect_target(gray, target, recognition=empty)["present"] is False
+    assert expect_target_absent(gray, target, recognition=empty)["absent"] is True
+
+
 def test_append_receipt_writes_jsonl(tmp_path):
     from farm.runner.loop import append_receipt
 

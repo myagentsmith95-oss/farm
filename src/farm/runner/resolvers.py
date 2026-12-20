@@ -1,26 +1,92 @@
-"""Tap targets resolved at runtime from enrolled templates (C163).
+"""Tap targets resolved at runtime from Recognition targets (C163/C174).
 
-Flows name what they want ("reddit", icons library); the resolver measures
-where it is on the current frame. Coordinates never appear in flows — every
-miss in the field traced back to a hardcoded literal, so literals are banned
-here by design: unknown libraries raise, misses return None, and anything
-below threshold never becomes a tap.
+Flows name what they want; the resolver measures where it is on the current
+frame. `TemplateResolver` stays as the compatibility name for enrolled
+templates; `RecognitionResolver` accepts any Recognition Target (text,
+feature, color, composite) and wraps a Recognition instance supplied by the
+caller (so a Maa process can be shared across steps).
 
-Compatibility adapter: this socket sits over the Recognition module so
-flows keep their `resolve(gray, view)` contract while engines move behind
-`farm.vision.recognition.Recognition`.
+No coordinates appear in flows: unknown libraries raise, misses return None,
+and anything below threshold never becomes a tap.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 from farm.vision.frames import FrameView
-from farm.vision.recognition import FrameImage, Recognition, TemplateTarget
+from farm.vision.recognition import (
+    AllOfTarget,
+    AnyOfTarget,
+    ColorTarget,
+    FeatureTarget,
+    FrameImage,
+    Recognition,
+    Target,
+    TemplateTarget,
+    TextTarget,
+)
 
 _LIBRARIES = ("buttons", "icons")
+
+
+def _target_name(target: Target) -> str:
+    if isinstance(target, TemplateTarget):
+        return target.name
+    if isinstance(target, TextTarget):
+        return target.query
+    if isinstance(target, FeatureTarget):
+        return target.template
+    if isinstance(target, ColorTarget):
+        return "color"
+    if isinstance(target, AllOfTarget):
+        return "and"
+    if isinstance(target, AnyOfTarget):
+        return "or"
+    return type(target).__name__
+
+
+class RecognitionResolver:
+    """Any Recognition target as a run_flow resolver (display px + metadata)."""
+
+    def __init__(
+        self,
+        target: Target,
+        recognition: Recognition | None = None,
+        *,
+        name: str | None = None,
+    ) -> None:
+        self._target = target
+        self._recognition = recognition or Recognition()
+        self._name = name or _target_name(target)
+
+    def resolve(
+        self, frame_gray: np.ndarray, view: FrameView
+    ) -> dict[str, float | str] | None:
+        """Display-pixel center + score + engine metadata, or None on miss."""
+        hits = self._recognition.resolve(
+            self._target, FrameImage.from_gray_or_view(frame_gray, view)
+        )
+        if not hits:
+            return None
+        hit = hits[0]
+        dx, dy = hit.center_display(view)
+        result: dict[str, Any] = {
+            "name": self._name,
+            "dx": float(dx),
+            "dy": float(dy),
+            "score": float(hit.score),
+            "engine": hit.engine,
+            "latency_ms": hit.latency_ms,
+        }
+        if hit.text is not None:
+            result["text"] = hit.text
+        if hit.label is not None:
+            result["label"] = hit.label
+        return result
 
 
 class TemplateResolver:
@@ -43,22 +109,10 @@ class TemplateResolver:
             region=region,
             library_dir=library_dir,
         )
-        self._recognition = Recognition()
+        self._resolver = RecognitionResolver(self._target, Recognition())
 
     def resolve(
         self, frame_gray: np.ndarray, view: FrameView
     ) -> dict[str, float | str] | None:
         """Display-pixel center + score, or None for a clean miss."""
-        hits = self._recognition.resolve(
-            self._target, FrameImage.from_gray(frame_gray, view)
-        )
-        if not hits:
-            return None
-        hit = hits[0]
-        dx, dy = hit.center_display(view)
-        return {
-            "name": self._target.name,
-            "dx": float(dx),
-            "dy": float(dy),
-            "score": float(hit.score),
-        }
+        return self._resolver.resolve(frame_gray, view)
