@@ -144,6 +144,16 @@ model="ru")`).
 park Home; closes Maa process. Live-proven on both seats (seat-2 weather
 0.9994, seat-1 "East London" 0.9997).
 
+**Tutu quote smoke**: `.venv/bin/python tools/tutu_quote.py --seat seat2
+--origin MOW --destination AYT --date 2027-03-12 --direct` launches Tutu from
+the Home drawer, waits for its search form, runs `TutuQuoteSource` behind the
+generic `AppSession` seam with forbidden fare/payment guards, prints normalized
+offers + coverage and appends `var/log/receipts/tutu_quote_<seat>_<date>.jsonl`
+plus action receipts in `tutu_session_<seat>_<date>.jsonl`, then parks Home.
+`--already-open` skips launch when the search form is already visible. Never
+books or pays; fare/payment screens fail closed. Live-proven on seat-2 for
+12 Mar 2027 MOW→AYT direct (Pegasus 14,623 RUB), parked Home.
+
 **Seat visual identity (HDMI-only)**: `rig.yaml` carries an optional
 `visual_id` per seat — expected dominant screen hue (circular mean over
 saturated phone pixels, OpenCV 0..179), tolerance and minimum saturation
