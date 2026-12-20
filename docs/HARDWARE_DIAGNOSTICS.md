@@ -162,9 +162,13 @@ Home scroll / recovers from known results, calendar or route screens, runs
 prints normalized offers + coverage and appends receipts
 (`var/log/receipts/pegasus_quote_<seat>_<date>.jsonl` plus action receipts in
 `pegasus_session_<seat>_<date>.jsonl`), then parks Home via two separated HOME
-presses. Never signs in, books or pays. Live-proven on seat-2 for 15 Feb 2027
-MOW→AYT direct: two Pegasus 6,948 TRY offers (04:10→08:45 and 15:20→19:55),
-parked Home. Pegasus prices are shown in TRY (`TL`), unlike Tutu's RUB.
+presses. Never signs in, books or pays. Before querying, `PegasusQuoteSource`
+ensures the app preferences are English language + EUR currency through
+More → Settings (idempotent when already set); the parser accepts EUR/€ prefix
+or suffix prices (and EUR/TRY/USD variants). Live-proven on seat-2 for 15 Feb
+2027 MOW→AYT direct (two Pegasus 6,948 offers, 04:10→08:45 and 15:20→19:55),
+parked Home; seat-2 app Settings verified `Language Selection: English`,
+`Currency: EUR`.
 
 **Seat visual identity (HDMI-only)**: `rig.yaml` carries an optional
 `visual_id` per seat — expected dominant screen hue (circular mean over
