@@ -1,7 +1,7 @@
 {
   "bundle": "maa-ppocr-v6-small",
-  "version": 1,
-  "description": "MaaFramework recognition bundle: PP-OCRv6 small models from MaaCommonAssets (Apache-2.0) plus enrolled icon images copied from the vision fixtures.",
+  "version": 2,
+  "description": "MaaFramework recognition bundle: PP-OCRv6 small Chinese/English models from MaaCommonAssets plus PP-OCRv5 Cyrillic mobile (RapidOCR/PaddleOCR distribution) for Russian UI under model/ocr/ru, and enrolled icon images copied from the vision fixtures.",
   "files": [
     {
       "path": "model/ocr/det.onnx",
@@ -17,6 +17,21 @@
       "path": "model/ocr/keys.txt",
       "url": "https://raw.githubusercontent.com/MaaXYZ/MaaCommonAssets/main/OCR/ppocr_v6/small/keys.txt",
       "sha256": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d"
+    },
+    {
+      "path": "model/ocr/ru/det.onnx",
+      "url": "https://raw.githubusercontent.com/MaaXYZ/MaaCommonAssets/main/OCR/ppocr_v6/small/det.onnx",
+      "sha256": "66c0f34caaf432553710fd9973a7134d8cf924db7109310c3d2562dcc39b209d"
+    },
+    {
+      "path": "model/ocr/ru/rec.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/cyrillic_PP-OCRv5_rec_mobile.onnx",
+      "sha256": "90f761b4bfcce0c8c561c0cb5c887b0971d3ec01c32164bdf7374a35b0982711"
+    },
+    {
+      "path": "model/ocr/ru/keys.txt",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/paddle/PP-OCRv5/rec/cyrillic_PP-OCRv5_rec_mobile/ppocrv5_cyrillic_dict.txt",
+      "sha256": "db40aa52ceb112055be80c694afdf655d5d2c4f7873704524cc16a447ca913ba"
     }
   ],
   "pipeline": {

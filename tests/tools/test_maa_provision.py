@@ -122,3 +122,17 @@ def test_load_manifest_rejects_missing_fields(tmp_path):
     path.write_text('{"bundle": "x"}')
     with pytest.raises(ValueError):
         maa_provision.load_manifest(path)
+
+
+def test_repo_manifest_pins_cyrillic_ocr_model():
+    manifest = maa_provision.load_manifest("services/maa_service/bundle_manifest.json")
+    by_path = {entry["path"]: entry for entry in manifest["files"]}
+    for rel in (
+        "model/ocr/ru/det.onnx",
+        "model/ocr/ru/rec.onnx",
+        "model/ocr/ru/keys.txt",
+    ):
+        assert rel in by_path
+        assert len(by_path[rel]["sha256"]) == 64
+        assert by_path[rel]["url"].startswith("https://")
+    assert "cyrillic" in by_path["model/ocr/ru/rec.onnx"]["url"]

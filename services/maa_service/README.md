@@ -16,8 +16,10 @@ Frames in, detections out. Nothing else crosses this seam.
 5. **No ADB, CPU only:** the tasker binds the resource alone
    (`MaaTaskerBindResource`, no controller) and `resource.use_cpu()` is called
    before `post_bundle` (the GPU/Vulkan path hangs on this host). Models and
-   bundles live under `var/maa/` (gitignored); PP-OCRv6 small was the measured
-   winner in the recognition trial.
+   bundles live under `var/maa/` (gitignored); PP-OCRv6 small is the default
+   Chinese/English model, and PP-OCRv5 Cyrillic mobile lives under
+   `model/ocr/ru` (selected with `TextTarget(..., model="ru")`; Cyrillic
+   queries route there automatically).
 6. **Provision/verify:** `python tools/maa_provision.py --root .` creates the
    service venv (pinned `maafw==6.0.0`), downloads the model files listed in
    `services/maa_service/bundle_manifest.json` with sha256 verification, copies

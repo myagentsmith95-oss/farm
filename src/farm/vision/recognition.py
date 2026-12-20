@@ -48,12 +48,18 @@ class TemplateTarget:
 
 @dataclass(frozen=True)
 class TextTarget:
-    """Visible text on screen (OCR), located by query text."""
+    """Visible text on screen (OCR), located by query text.
+
+    `model` selects an OCR model folder under the Maa bundle's model/ocr/:
+    empty = default PP-OCRv6 small, "ru" = PP-OCRv5 Cyrillic. A query
+    containing Cyrillic automatically routes to "ru" when model is empty.
+    """
 
     query: str
     mode: str = "contains"  # contains | exact | regex
     threshold: float = 0.3
     region: tuple[float, float, float, float] | None = None
+    model: str = ""
 
     def __post_init__(self) -> None:
         if self.mode not in ("contains", "exact", "regex"):

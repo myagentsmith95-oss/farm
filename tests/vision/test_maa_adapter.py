@@ -103,6 +103,61 @@ def test_text_target_maps_to_ocr_roi_and_filters():
     assert reco["params"]["expected"] == []
     assert reco["params"]["threshold"] == 0.3
     assert reco["params"]["roi"] == [960, 0, 960, 540]
+    assert "model" not in reco["params"]
+
+
+def test_text_target_explicit_model_maps_to_ocr_and_filters_cyrillic():
+    client = FakeClient(
+        recognize_reply={
+            "ok": True,
+            "detections": [
+                {"box": [10, 20, 80, 24], "score": 0.99, "text": "Фильтры"}
+            ],
+        }
+    )
+    hits = _engine(client).resolve(TextTarget("фильтры", model="ru"), _frame())
+    assert len(hits) == 1
+    assert hits[0].text == "Фильтры"
+    reco = [r for r in client.requests if r["op"] == "recognize"][0]
+    assert reco["params"]["model"] == "ru"
+
+
+def test_text_target_cyrillic_query_auto_routes_to_ru_model():
+    client = FakeClient(
+        recognize_reply={
+            "ok": True,
+            "detections": [
+                {"box": [10, 20, 130, 24], "score": 0.98, "text": "Только туда"}
+            ],
+        }
+    )
+    hits = _engine(client).resolve(TextTarget("только туда"), _frame())
+    assert len(hits) == 1
+    assert hits[0].text == "Только туда"
+    reco = [r for r in client.requests if r["op"] == "recognize"][0]
+    assert reco["params"]["model"] == "ru"
+
+
+def test_text_target_latin_query_omits_model_param():
+    client = FakeClient()
+    _engine(client).resolve(TextTarget("Camera"), _frame())
+    reco = [r for r in client.requests if r["op"] == "recognize"][0]
+    assert "model" not in reco["params"]
+
+
+def test_cyrillic_text_target_inside_composite_passes_model():
+    client = FakeClient(
+        recognize_reply={
+            "ok": True,
+            "detections": [{"box": [1, 2, 3, 4], "score": 1.0}],
+        }
+    )
+    target = AnyOfTarget((TextTarget("Прямые"), TextTarget("Direct")))
+    _engine(client).resolve(target, _frame())
+    reco = [r for r in client.requests if r["op"] == "recognize"][0]
+    children = reco["params"]["any_of"]
+    assert children[0]["model"] == "ru"
+    assert "model" not in children[1]
 
 
 def test_text_target_modes_exact_and_regex():

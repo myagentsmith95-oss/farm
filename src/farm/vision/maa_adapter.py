@@ -39,6 +39,7 @@ from farm.vision.recognition import (
 )
 
 PROTOCOL_VERSION = 1
+_CYRILLIC = re.compile(r"[\u0400-\u04ff]")
 
 
 class Client(Protocol):
@@ -319,17 +320,23 @@ def _pattern(query: str, mode: str) -> str:
     return f".*{escaped}.*"
 
 
+def _ocr_model(target: TextTarget) -> str:
+    if target.model:
+        return target.model
+    return "ru" if _CYRILLIC.search(target.query) else ""
+
+
 def _inline(target: Target, frame: FrameImage) -> dict[str, Any]:
     if isinstance(target, TextTarget):
-        return _with_roi(
-            {
-                "recognition": "OCR",
-                "expected": [_pattern(target.query, target.mode)],
-                "threshold": target.threshold,
-            },
-            target,
-            frame,
-        )
+        params: dict[str, Any] = {
+            "recognition": "OCR",
+            "expected": [_pattern(target.query, target.mode)],
+            "threshold": target.threshold,
+        }
+        model = _ocr_model(target)
+        if model:
+            params["model"] = model
+        return _with_roi(params, target, frame)
     if isinstance(target, FeatureTarget):
         return _with_roi(
             {
@@ -381,9 +388,11 @@ def _inline(target: Target, frame: FrameImage) -> dict[str, Any]:
 
 def _target_payload(target: Target, frame: FrameImage) -> tuple[str, dict[str, Any]]:
     if isinstance(target, TextTarget):
-        return "ocr", _with_roi(
-            {"expected": [], "threshold": target.threshold}, target, frame
-        )
+        params: dict[str, Any] = {"expected": [], "threshold": target.threshold}
+        model = _ocr_model(target)
+        if model:
+            params["model"] = model
+        return "ocr", _with_roi(params, target, frame)
     if isinstance(target, FeatureTarget):
         return "feature", _with_roi(
             {
