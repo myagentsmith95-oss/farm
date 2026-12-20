@@ -23,7 +23,7 @@ seats:
       sat_min: 0.5
   - device_id: seat2
     input_modes: [hid]
-    video_dev: pci-0000:0a:00.0-usb-0:2:1.0
+    video_dev: pci-0000:0a:00.0-usb-0:1:1.0
     board_serial: usb-1a86_USB_Single_Serial_5C63002523-if00
     res_w: 494
     res_h: 1080
