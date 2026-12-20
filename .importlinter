@@ -17,7 +17,7 @@ layers =
     calibration
     capture
     diag
-    contracts
+    contracts | travel
 exhaustive = true
 exhaustive_ignores =
     app
