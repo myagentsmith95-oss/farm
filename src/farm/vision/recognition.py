@@ -160,6 +160,15 @@ class FrameImage:
         return cls(view=view, bgr=bgr, gray=gray)
 
     @classmethod
+    def from_gray_or_view(
+        cls, gray: np.ndarray, view: FrameView | None = None
+    ) -> "FrameImage":
+        """Prefer the snapshot's own JPEG (color) when present, else gray."""
+        if view is not None and view.jpeg:
+            return cls.from_view(view)
+        return cls.from_gray(gray, view)
+
+    @classmethod
     def from_bgr(cls, bgr: np.ndarray, view: FrameView | None = None) -> "FrameImage":
         if bgr.ndim != 3 or bgr.shape[2] != 3:
             raise ValueError("from_bgr needs a 3-channel BGR image")
@@ -265,3 +274,12 @@ class Recognition:
             engine=f"{local.engine}+{remote.engine}",
             detail=f"{local.detail}; {remote.detail}",
         )
+
+    def close(self) -> None:
+        """Close engines that own resources (e.g. the Maa subprocess)."""
+        for engine in (self._remote, self._local):
+            if engine is None:
+                continue
+            close = getattr(engine, "close", None)
+            if callable(close):
+                close()

@@ -88,6 +88,9 @@ def run_flow(
             attempts += 1
             last_score = float(hit["score"])
             last_dx, last_dy = float(hit["dx"]), float(hit["dy"])
+            for key in ("name", "text", "label", "engine", "latency_ms"):
+                if key in hit:
+                    receipt[key] = hit[key]
             tap_display(last_dx, last_dy)
             wait(step.settle_s)
             gray2, view2 = fetch()

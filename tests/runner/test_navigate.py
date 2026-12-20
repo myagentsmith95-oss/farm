@@ -68,6 +68,41 @@ def test_happy_path_two_steps_with_receipts(tmp_path):
     assert len(rows) == 2 and all(r["ok"] for r in rows)
 
 
+def test_flow_receipt_carries_detection_metadata(tmp_path):
+    from farm.runner.navigate import Step, run_flow
+
+    class MetaStub:
+        def resolve(self, frame_gray, view):
+            return {
+                "dx": 10.0, "dy": 20.0, "score": 0.93,
+                "name": "Continue", "text": "Continue",
+                "label": "Continue", "engine": "maa", "latency_ms": 42.0,
+            }
+
+    drawer = _igray(f"{ICON_SCENES}/drawer.png")
+    white = _blank(drawer.shape)
+    frames = [
+        (drawer, _view_for(drawer.shape)), (white, _view_for(white.shape)),
+        (white, _view_for(white.shape)),
+    ]
+    taps_seen = []
+    result = run_flow(
+        fetch=lambda: frames.pop(0),
+        tap_display=lambda dx, dy: taps_seen.append((dx, dy)),
+        steps=[Step(resolver=MetaStub())],
+        sleep=lambda s: None,
+        log_path=tmp_path / "meta.jsonl",
+    )
+    assert result["ok"] is True
+    receipt = result["receipts"][0]
+    assert receipt["engine"] == "maa"
+    assert receipt["text"] == "Continue"
+    assert receipt["label"] == "Continue"
+    assert receipt["latency_ms"] == 42.0
+    assert receipt["name"] == "Continue"
+    assert receipt["score"] == 0.93
+
+
 def test_flow_stops_at_first_miss_without_tapping():
     from farm.runner.navigate import Step, run_flow
 

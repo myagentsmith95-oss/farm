@@ -146,3 +146,49 @@ def test_default_health_reports_available():
     health = Recognition().health()
     assert health.available is True
     assert health.engine == "opencv-template"
+
+
+def test_frame_image_from_gray_or_view_prefers_color_jpeg():
+    img = np.zeros((20, 30, 3), dtype=np.uint8)
+    img[:, :, 2] = 210
+    ok, buf = cv2.imencode(".jpg", img)
+    assert ok
+    view = FrameView(
+        jpeg=buf.tobytes(),
+        width=30,
+        height=20,
+        area=(0, 0, 29, 19),
+        source="uvc",
+        captured_ns=0,
+    )
+    gray = np.zeros((20, 30), dtype=np.uint8)
+    frame = FrameImage.from_gray_or_view(gray, view)
+    assert frame.bgr.shape == (20, 30, 3)
+    assert int(frame.bgr[0, 0, 2]) > 150
+    plain = FrameImage.from_gray_or_view(gray)
+    assert plain.view is None
+    assert plain.gray.shape == (20, 30)
+
+
+def test_recognition_close_closes_remote_and_local_engines():
+    class CloseEngine:
+        name = "closeable"
+
+        def __init__(self) -> None:
+            self.closed = False
+
+        def resolve(self, target, frame):
+            return []
+
+        def health(self):
+            return RecognitionHealth(available=True, engine="closeable")
+
+        def close(self) -> None:
+            self.closed = True
+
+    local, remote = CloseEngine(), CloseEngine()
+    rec = Recognition(engine=local, remote_engine=remote)
+    rec.close()
+    assert local.closed is True
+    assert remote.closed is True
+    Recognition().close()  # local default engine has no close, still safe
