@@ -26,6 +26,7 @@ class ObservationStatus(StrEnum):
 class VerificationStatus(StrEnum):
     VERIFIED = "verified"
     NO_DIRECT_OFFER = "no_direct_offer"
+    NO_FLIGHT = "no_flight"
     FAILED = "failed"
 
 
@@ -116,6 +117,8 @@ class CalendarVerification:
             raise ValueError("verified calendar entry needs search_run_id and offer_id")
         if self.status is VerificationStatus.NO_DIRECT_OFFER and not self.search_run_id:
             raise ValueError("no_direct_offer verification needs search_run_id")
+        if self.status is VerificationStatus.NO_FLIGHT and self.search_run_id is not None:
+            raise ValueError("no_flight verification must not link a search run")
         if self.status is not VerificationStatus.VERIFIED and self.offer_id is not None:
             raise ValueError("non-verified entry must not point to an offer")
         object.__setattr__(self, "observation_id", observation_id)
@@ -291,6 +294,8 @@ def render_fare_calendar_markdown(
                     cell += f" / ✓ {_format_price(offer.price)}" if offer else " / ✓"
                 elif cell_verification.status is VerificationStatus.NO_DIRECT_OFFER:
                     cell += " / ✗"
+                elif cell_verification.status is VerificationStatus.NO_FLIGHT:
+                    cell += " / ∅"
                 else:
                     cell += " / !"
             cells.append(cell)
@@ -359,7 +364,7 @@ def render_fare_calendar_markdown(
         lines.append("")
     lines.append(
         "`—` unavailable; `?` scan failed; `/` separates calendar from verified; "
-        "`✓` verified search result; `✗` no direct offer; `!` verification failed. "
+        "`✓` verified search result; `✗` no direct offer; `∅` no flight shown in calendar; `!` verification failed. "
         "Prices are lowest displayed app calendar from-prices and verified search "
         "results seen in the app, not verified checkout fares."
     )

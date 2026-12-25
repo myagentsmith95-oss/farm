@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import calendar as month_calendar
 import re
 import time
 from datetime import date
 
 from farm.apps.geometry import detection_center_y, relative_center
-from farm.apps.pegasus_errors import PegasusAutomationError
+from farm.apps.pegasus_errors import PegasusAutomationError, PegasusNoFlightDate
 from farm.apps.session import AppSession, ScreenSnapshot, ScreenTimeoutError
 from farm.vision.recognition import Detection, TextTarget
 
@@ -27,6 +28,16 @@ _EN_MONTHS: dict[str, int] = {
     "december": 12,
 }
 _MONTH_HEADER_RE = re.compile(r"^([a-z]+)\s+(20\d{2})$", re.IGNORECASE)
+_WEEKDAY_COLUMNS = {
+    "sun": 0,
+    "mon": 1,
+    "tue": 2,
+    "wed": 3,
+    "thu": 4,
+    "fri": 5,
+    "sat": 6,
+}
+_PRICE_TEXT_RE = re.compile(r"^\d[\d\s.,]*$")
 
 
 _HOMOGLYPHS = str.maketrans(
@@ -432,42 +443,270 @@ class PegasusFlow:
             settle_s=1.0,
         )
 
-    def _pick_calendar_day(self, day: date) -> None:
+    @staticmethod
+    def _calendar_headers(
+        snapshot: ScreenSnapshot,
+    ) -> list[tuple[int, int, float, Detection]]:
+        headers: list[tuple[int, int, float, Detection]] = []
+        for det in snapshot.detections:
+            if not det.text:
+                continue
+            key = _month_key(det.text)
+            if key is not None:
+                headers.append((key[0], key[1], detection_center_y(det), det))
+        headers.sort(key=lambda item: item[2])
+        return headers
+
+    @staticmethod
+    def _crop_geometry(snapshot: ScreenSnapshot) -> tuple[float, float]:
+        area = snapshot.view.area or (
+            0,
+            0,
+            snapshot.view.width - 1,
+            snapshot.view.height - 1,
+        )
+        return float(area[0]), float(area[2] - area[0] + 1)
+
+    def _calendar_column_centers(
+        self, snapshot: ScreenSnapshot, header_y: float, next_y: float
+    ) -> list[float]:
+        area_x0, crop_w = self._crop_geometry(snapshot)
+        known: dict[int, float] = {}
+        for det in snapshot.detections:
+            if not det.text:
+                continue
+            column = _WEEKDAY_COLUMNS.get(det.text.strip().casefold())
+            if column is None:
+                continue
+            cy = detection_center_y(det)
+            if not (header_y < cy < next_y):
+                continue
+            cx = float(det.box[0]) + float(det.box[2]) / 2.0
+            known.setdefault(column, cx)
+        if len(known) >= 2:
+            indices = list(known)
+            xs = [known[index] for index in indices]
+            mean_i = sum(indices) / len(indices)
+            mean_x = sum(xs) / len(xs)
+            denom = sum((index - mean_i) ** 2 for index in indices)
+            slope = (
+                sum(
+                    (index - mean_i) * (x - mean_x)
+                    for index, x in zip(indices, xs, strict=True)
+                )
+                / denom
+                if denom
+                else 0.0
+            )
+            if slope <= 0:
+                slope = 0.132 * crop_w
+            origin = mean_x - slope * mean_i
+            return [origin + slope * index for index in range(7)]
+        if len(known) == 1:
+            index, x = next(iter(known.items()))
+            slope = 0.132 * crop_w
+            origin = x - slope * index
+            return [origin + slope * index for index in range(7)]
+        origin = area_x0 + 0.105 * crop_w
+        slope = 0.132 * crop_w
+        return [origin + slope * index for index in range(7)]
+
+    def _calendar_row_centers(
+        self,
+        snapshot: ScreenSnapshot,
+        day: date,
+        header_y: float,
+        next_y: float,
+        column_centers: list[float],
+    ) -> dict[int, float]:
+        _, crop_w = self._crop_geometry(snapshot)
+        height = snapshot.view.height
+        column_tolerance = 0.06 * crop_w
+        row_tolerance = 0.02 * height
+        weeks = month_calendar.Calendar(firstweekday=6).monthdayscalendar(
+            day.year, day.month
+        )
+        text_detections = [
+            det for det in snapshot.detections if det.text
+        ]
+        row_centers: dict[int, float] = {}
+        for row_index, week in enumerate(weeks):
+            points: list[tuple[float, int]] = []
+            for column, value in enumerate(week):
+                if value == 0:
+                    continue
+                expected_x = column_centers[column]
+                for det in text_detections:
+                    if det.text and det.text.strip() != str(value):
+                        continue
+                    cx = float(det.box[0]) + float(det.box[2]) / 2.0
+                    cy = detection_center_y(det)
+                    if (
+                        abs(cx - expected_x) <= column_tolerance
+                        and header_y + 0.005 * height < cy < next_y
+                    ):
+                        points.append((cy, value))
+            if not points:
+                continue
+            points.sort(key=lambda item: item[0])
+            clusters: list[list[tuple[float, int]]] = []
+            for point in points:
+                if not clusters or (
+                    point[0] - clusters[-1][-1][0] > row_tolerance
+                ):
+                    clusters.append([point])
+                else:
+                    clusters[-1].append(point)
+            best = max(
+                clusters,
+                key=lambda cluster: (
+                    len({value for _, value in cluster}),
+                    len(cluster),
+                ),
+            )
+            ys = sorted(y for y, _ in best)
+            row_centers[row_index] = ys[len(ys) // 2]
+        return row_centers
+
+    def _locate_calendar_day(
+        self, snapshot: ScreenSnapshot, day: date
+    ) -> Detection | None:
+        target_key = (day.year, day.month)
+        headers = self._calendar_headers(snapshot)
+        target_header = next(
+            (item for item in headers if (item[0], item[1]) == target_key),
+            None,
+        )
+        if target_header is None:
+            return None
+        header_y = target_header[2]
+        next_y = next(
+            (item[2] for item in headers if item[2] > header_y),
+            float("inf"),
+        )
+        column_centers = self._calendar_column_centers(
+            snapshot, header_y, next_y
+        )
+        row_centers = self._calendar_row_centers(
+            snapshot, day, header_y, next_y, column_centers
+        )
+        weeks = month_calendar.Calendar(firstweekday=6).monthdayscalendar(
+            day.year, day.month
+        )
+        row_index = next(
+            (
+                index
+                for index, week in enumerate(weeks)
+                if day.day in week
+            ),
+            None,
+        )
+        if row_index is None or row_index not in row_centers:
+            return None
+        row_y = row_centers[row_index]
+        expected_x = column_centers[(day.weekday() + 1) % 7]
+        _, crop_w = self._crop_geometry(snapshot)
+        height = snapshot.view.height
+        column_tolerance = 0.06 * crop_w
+        row_match_tolerance = 0.017 * height
+        candidates = []
+        for det in snapshot.detections:
+            if not det.text or det.text.strip() != str(day.day):
+                continue
+            cx = float(det.box[0]) + float(det.box[2]) / 2.0
+            cy = detection_center_y(det)
+            if (
+                abs(cx - expected_x) <= column_tolerance
+                and abs(cy - row_y) <= row_match_tolerance
+                and header_y < cy < next_y
+                and cy < 0.84 * height
+            ):
+                candidates.append(det)
+        if not candidates:
+            return None
+        return min(candidates, key=lambda det: abs(detection_center_y(det) - row_y))
+
+    @staticmethod
+    def _is_price_text(text: str) -> bool:
+        return _PRICE_TEXT_RE.fullmatch(text.strip()) is not None
+
+    def _find_calendar_price(
+        self, snapshot: ScreenSnapshot, day_det: Detection
+    ) -> Detection | None:
+        _, crop_w = self._crop_geometry(snapshot)
+        height = snapshot.view.height
+        day_cx = float(day_det.box[0]) + float(day_det.box[2]) / 2.0
+        day_cy = detection_center_y(day_det)
+        x_tolerance = 0.06 * crop_w
+        y_low = day_cy + 0.01 * height
+        # Stay well above the next calendar week's day numbers (~65px below);
+        # Pegasus price labels sit ~25-31px below their day number.
+        y_high = day_cy + 0.042 * height
+        for det in snapshot.detections:
+            if not det.text or det is day_det or not self._is_price_text(det.text):
+                continue
+            cx = float(det.box[0]) + float(det.box[2]) / 2.0
+            cy = detection_center_y(det)
+            if abs(cx - day_cx) <= x_tolerance and y_low <= cy <= y_high:
+                return det
+        return None
+
+    def _calendar_price_region(
+        self, snapshot: ScreenSnapshot, day_det: Detection
+    ) -> tuple[float, float, float, float]:
+        _, crop_w = self._crop_geometry(snapshot)
+        width = snapshot.view.width
+        height = snapshot.view.height
+        day_cx = float(day_det.box[0]) + float(day_det.box[2]) / 2.0
+        day_cy = detection_center_y(day_det)
+        x_tolerance = 0.06 * crop_w
+        x0 = max(0.0, (day_cx - x_tolerance) / width)
+        x1 = min(1.0, (day_cx + x_tolerance) / width)
+        y0 = max(0.0, (day_cy + 0.008 * height) / height)
+        y1 = min(1.0, (day_cy + 0.045 * height) / height)
+        return (x0, y0, x1, y1)
+
+    def _confirm_calendar_price(
+        self, day: date, day_det: Detection
+    ) -> bool:
+        settle = getattr(self._session, "wait_settled", None)
+        if callable(settle):
+            try:
+                settle(timeout_s=1.5, poll_s=0.15, stable_reads=2)
+            except ScreenTimeoutError:
+                pass
+        fresh = self._session.snapshot()
+        fresh_day = self._locate_calendar_day(fresh, day) or day_det
+        if self._find_calendar_price(fresh, fresh_day) is not None:
+            return True
+        region = self._calendar_price_region(fresh, fresh_day)
+        roi = self._session.snapshot(region=region)
+        return self._find_calendar_price(roi, fresh_day) is not None
+
+    def _pick_calendar_day(
+        self, day: date
+    ) -> tuple[ScreenSnapshot, Detection, bool]:
         target_key = (day.year, day.month)
         for _ in range(24):
             snapshot = self._session.snapshot()
-            headers: list[tuple[int, int, float, Detection]] = []
-            for det in snapshot.detections:
-                if not det.text:
-                    continue
-                key = _month_key(det.text)
-                if key is not None:
-                    headers.append((key[0], key[1], detection_center_y(det), det))
-            headers.sort(key=lambda item: item[2])
+            headers = self._calendar_headers(snapshot)
             target_header = next(
                 (item for item in headers if (item[0], item[1]) == target_key),
                 None,
             )
             if target_header is not None:
                 header_y = target_header[2]
-                next_y = next(
-                    (item[2] for item in headers if item[2] > header_y),
-                    float("inf"),
-                )
-                day_det = next(
-                    (
-                        det
-                        for det in snapshot.detections
-                        if det.text
-                        and det.text.strip() == str(day.day)
-                        and header_y < detection_center_y(det) < next_y
-                        and detection_center_y(det) < 0.84 * snapshot.view.height
-                    ),
-                    None,
-                )
+                day_det = self._locate_calendar_day(snapshot, day)
                 if day_det is not None:
-                    self._session.tap_detection(day_det, snapshot)
-                    return
+                    if self._find_calendar_price(snapshot, day_det) is not None:
+                        return snapshot, day_det, True
+                    if self._confirm_calendar_price(day, day_det):
+                        latest = self._session.snapshot()
+                        latest_det = (
+                            self._locate_calendar_day(latest, day) or day_det
+                        )
+                        return latest, latest_det, True
+                    return snapshot, day_det, False
                 if header_y > 0.34 * snapshot.view.height:
                     self._scroll_calendar("up", distance="small")
                 else:
@@ -493,7 +732,14 @@ class PegasusFlow:
             timeout_s=_WAIT_S,
         )
         self._session.wait_for("Date Selection", timeout_s=_WAIT_S)
-        self._pick_calendar_day(day)
+        snapshot, day_det, has_price = self._pick_calendar_day(day)
+        if not has_price:
+            self.tap_top_exact("X")
+            self._session.wait_for("SEARCH CHEAP FLIGHTS", timeout_s=_WAIT_S)
+            raise PegasusNoFlightDate(
+                f"Pegasus calendar shows no price for {day.isoformat()}"
+            )
+        self._session.tap_detection(day_det, snapshot)
         date_target = TextTarget(
             rf"\b0?{day.day}\s*[.,]\s*{day.month:02d}\s*[.,]\s*{day.year}\b",
             mode="regex",

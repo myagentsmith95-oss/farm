@@ -145,6 +145,20 @@ def test_calendar_verification_requires_links_by_status():
             status=VerificationStatus.NO_DIRECT_OFFER,
             offer_id="offer-1",
         )
+    no_flight = _verification(
+        date(2027, 1, 1),
+        status=VerificationStatus.NO_FLIGHT,
+        offer_id=None,
+        run_id=None,
+    )
+    assert no_flight.status is VerificationStatus.NO_FLIGHT
+    with pytest.raises(ValueError, match="must not link a search run"):
+        _verification(
+            date(2027, 1, 1),
+            status=VerificationStatus.NO_FLIGHT,
+            offer_id=None,
+            run_id="run-1",
+        )
 
 
 def test_render_calendar_shows_verified_price_flight_and_timestamps():
@@ -208,3 +222,21 @@ def test_render_calendar_shows_no_direct_offer_marker():
     )
     assert "1: 19 990 ₽ / ✗" in markdown
     assert "no_direct_offer" in markdown
+
+
+def test_render_calendar_shows_no_flight_marker():
+    markdown = render_fare_calendar_markdown(
+        (_obs(date(2027, 1, 1), price_minor=1999000),),
+        origin_city="MOW",
+        destination_city="AYT",
+        verifications=(
+            _verification(
+                date(2027, 1, 1),
+                status=VerificationStatus.NO_FLIGHT,
+                offer_id=None,
+                run_id=None,
+            ),
+        ),
+    )
+    assert "1: 19 990 ₽ / ∅" in markdown
+    assert "no_flight" in markdown

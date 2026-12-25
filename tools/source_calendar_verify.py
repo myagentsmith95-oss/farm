@@ -21,6 +21,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from farm.apps.pegasus import PEGASUS_FORBIDDEN_SCREENS, PegasusQuoteSource  # noqa: E402
+from farm.apps.pegasus_errors import PegasusNoFlightDate  # noqa: E402
 from farm.apps.session import AppSession  # noqa: E402
 from farm.apps.wizzair import WIZZ_FORBIDDEN_SCREENS, WizzAirQuoteSource  # noqa: E402
 from farm.registry.seat_config import SeatConfig  # noqa: E402
@@ -214,6 +215,26 @@ def main(
                             )
                         store.save_calendar_verification(verification)
                         attempt_counts[verification.status.value] += 1
+                        break
+                    except PegasusNoFlightDate as exc:
+                        # The flow closed the date picker back to the form, so
+                        # the next day can reuse the form without relaunching.
+                        need_prepare = False
+                        no_flight = CalendarVerification(
+                            observation_id=None,
+                            source=source_name,
+                            origin_city=origin,
+                            destination_city=destination,
+                            travel_date=day,
+                            status=VerificationStatus.NO_FLIGHT,
+                            verified_at=now_fn(),
+                            notes=(
+                                "calendar date has no price marker; treated as no flight",
+                                f"{type(exc).__name__}: {exc}",
+                            ),
+                        )
+                        store.save_calendar_verification(no_flight)
+                        attempt_counts[no_flight.status.value] += 1
                         break
                     except Exception as exc:  # noqa: BLE001 - failed attempts are data
                         need_prepare = True

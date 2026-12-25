@@ -11,3 +11,7 @@ class PegasusUnsupportedQuery(PegasusError):
 
 class PegasusAutomationError(PegasusError):
     """Pegasus UI did not reach the expected state."""
+
+
+class PegasusNoFlightDate(PegasusError):
+    """The Pegasus calendar shows a day number but no price for this date."""

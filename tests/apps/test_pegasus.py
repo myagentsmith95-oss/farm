@@ -18,6 +18,8 @@ from farm.apps.pegasus import (
     PegasusUnsupportedQuery,
     parse_pegasus_offers,
 )
+from farm.apps.pegasus_errors import PegasusNoFlightDate
+from farm.apps.pegasus_flow import PegasusFlow
 from farm.apps.session import ScreenSnapshot
 from farm.travel.model import Cabin, DateRange, LegQuery, TimeWindow
 from farm.travel.sources import QuoteSource
@@ -287,6 +289,7 @@ class FakePegasusSession:
         if self.calendar_header == "February 2027":
             dets.append(_det("February 2027", x=728, y=540, w=126, h=27))
             dets.append(_det(str(self.search_day), x=814, y=748, w=32, h=28))
+            dets.append(_det("46", x=812, y=776, w=32, h=24))
         elif self.calendar_header == "January 2027":
             dets.append(_det("January 2027", x=726, y=730, w=118, h=28))
             dets.append(_det("9", x=820, y=811, w=16, h=22))
@@ -312,7 +315,7 @@ class FakePegasusSession:
             detections=tuple(dets),
         )
 
-    def snapshot(self):
+    def snapshot(self, **kwargs):
         return self._snapshot()
 
     def wait_for(self, anchor, *, timeout_s=10.0, poll_s=0.5):
@@ -410,6 +413,8 @@ class FakePegasusSession:
             "Antalya",
         ):
             self.state = "route"
+        elif self.state == "calendar" and detection.text in ("X", "×"):
+            self.state = "form"
         elif self.state == "calendar" and detection.text and detection.text.isdigit():
             self.selected_day = int(detection.text)
             day = self.selected_day
@@ -425,6 +430,103 @@ class FakePegasusSession:
 
     def close(self):
         pass
+
+
+def _january_calendar_dets():
+    """Live-like Pegasus January 2027 grid: prices only on flight days."""
+    return [
+        _det("Date Selection", x=876, y=55, w=166, h=28),
+        _det("X", x=1158, y=55, w=30, h=30),
+        _det("Dep - 16.01.2027", x=880, y=216, w=156, h=34),
+        _det("January 2027", x=730, y=305, w=114, h=22),
+        _det("Sun", x=746, y=343, w=42, h=24),
+        _det("Mon", x=804, y=345, w=50, h=22),
+        _det("Tue", x=876, y=343, w=40, h=24),
+        _det("Wed", x=938, y=343, w=46, h=24),
+        _det("Thu", x=1006, y=343, w=42, h=28),
+        _det("Fri", x=1076, y=343, w=30, h=26),
+        _det("Sat", x=1134, y=343, w=38, h=24),
+        _det("2", x=1146, y=383, w=18, h=22),
+        _det("1", x=1082, y=395, w=16, h=21),
+        _det("98", x=1140, y=406, w=30, h=26),
+        _det("6", x=950, y=448, w=20, h=22),
+        _det("9", x=1146, y=448, w=18, h=22),
+        _det("3", x=756, y=460, w=18, h=22),
+        _det("5", x=886, y=460, w=18, h=22),
+        _det("7", x=1016, y=460, w=18, h=22),
+        _det("8", x=1080, y=460, w=18, h=22),
+        _det("4", x=822, y=462, w=18, h=20),
+        _det("86", x=946, y=474, w=28, h=24),
+        _det("66", x=1140, y=474, w=28, h=24),
+        _det("13", x=946, y=514, w=28, h=26),
+        _det("16", x=1140, y=514, w=30, h=24),
+        _det("10", x=750, y=526, w=30, h=23),
+        _det("11", x=816, y=526, w=28, h=25),
+        _det("12", x=882, y=526, w=28, h=25),
+        _det("14", x=1010, y=526, w=30, h=23),
+        _det("15", x=1076, y=526, w=30, h=25),
+        _det("46", x=946, y=540, w=28, h=23),
+        _det("46", x=1140, y=540, w=30, h=25),
+        _det("20", x=944, y=579, w=32, h=26),
+        _det("23", x=1138, y=579, w=32, h=26),
+        _det("17", x=750, y=591, w=30, h=26),
+        _det("18", x=816, y=591, w=28, h=26),
+        _det("19", x=880, y=591, w=28, h=26),
+        _det("21", x=1010, y=591, w=28, h=28),
+        _det("22", x=1074, y=591, w=32, h=26),
+        _det("66", x=946, y=607, w=28, h=24),
+        _det("86", x=1140, y=607, w=30, h=24),
+        _det("27", x=944, y=645, w=32, h=26),
+        _det("30", x=1140, y=645, w=30, h=26),
+        _det("24", x=748, y=657, w=32, h=25),
+        _det("25", x=814, y=657, w=32, h=25),
+        _det("29", x=1074, y=657, w=30, h=25),
+        _det("26", x=878, y=659, w=32, h=23),
+        _det("28", x=1010, y=659, w=30, h=23),
+        _det("67", x=948, y=675, w=22, h=19),
+        _det("66", x=1140, y=673, w=30, h=25),
+        _det("31", x=748, y=724, w=30, h=26),
+    ]
+
+
+class JanCalendarSession(FakePegasusSession):
+    def _calendar_dets(self):
+        return _january_calendar_dets()
+
+
+def test_pegasus_calendar_price_marker_distinguishes_flight_and_no_flight_days():
+    flow = PegasusFlow(FakePegasusSession())
+    snapshot = _snap(_january_calendar_dets())
+    flight = flow._locate_calendar_day(snapshot, date(2027, 1, 16))
+    assert flight is not None and flight.text == "16"
+    assert flow._find_calendar_price(snapshot, flight) is not None
+    no_flight = flow._locate_calendar_day(snapshot, date(2027, 1, 17))
+    assert no_flight is not None and no_flight.text == "17"
+    assert flow._find_calendar_price(snapshot, no_flight) is None
+    no_price_30 = flow._locate_calendar_day(snapshot, date(2027, 1, 31))
+    assert no_price_30 is not None and no_price_30.text == "31"
+    assert flow._find_calendar_price(snapshot, no_price_30) is None
+
+
+def test_pegasus_calendar_price_ignores_next_week_day_number():
+    dets = [
+        _det("24", x=748, y=640, w=32, h=25) if det.text == "24" else det
+        for det in _january_calendar_dets()
+    ]
+    flow = PegasusFlow(FakePegasusSession())
+    snapshot = _snap(dets)
+    day_det = flow._locate_calendar_day(snapshot, date(2027, 1, 17))
+    assert day_det is not None and day_det.text == "17"
+    assert flow._find_calendar_price(snapshot, day_det) is None
+
+
+def test_pegasus_select_date_skips_no_flight_day_and_closes_picker():
+    session = JanCalendarSession()
+    flow = PegasusFlow(session)
+    with pytest.raises(PegasusNoFlightDate, match="2027-01-17"):
+        flow.select_date(date(2027, 1, 17))
+    assert session.state == "form"
+    assert ("tap_detection", "X") in session.actions
 
 
 def test_pegasus_source_flows_guest_search_through_quote_source():

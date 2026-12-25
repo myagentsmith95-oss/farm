@@ -228,11 +228,13 @@ def test_verifier_links_offers_retries_and_exports(tmp_path, capsys):
     assert summary["attempts"] == {
         "verified": 2,
         "no_direct_offer": 1,
+        "no_flight": 0,
         "failed": 1,
     }
     assert summary["statuses"] == {
         "verified": 2,
         "no_direct_offer": 1,
+        "no_flight": 0,
         "failed": 0,
     }
     assert '"ok": true' in capsys.readouterr().out

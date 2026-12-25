@@ -8,7 +8,9 @@ from datetime import date, datetime, timezone
 import cv2
 import numpy as np
 
+from farm.apps.pegasus_errors import PegasusNoFlightDate
 from farm.contracts.actions import Key
+from farm.travel.calendar import VerificationStatus
 from farm.travel.model import Coverage, QuoteBatch
 from farm.travel.store import TravelStore
 from farm.vision.frames import FrameView
@@ -128,6 +130,7 @@ def test_source_calendar_verify_writes_standalone_verifications(tmp_path, capsys
     assert summary["statuses"] == {
         "verified": 2,
         "no_direct_offer": 0,
+        "no_flight": 0,
         "failed": 0,
     }
     with TravelStore(db) as store:
@@ -140,4 +143,73 @@ def test_source_calendar_verify_writes_standalone_verifications(tmp_path, capsys
     markdown = md_path.read_text(encoding="utf-8")
     assert "## January 2027" in markdown
     assert "✓ 1 000 ₽" in markdown
+    assert '"ok": true' in capsys.readouterr().out
+
+
+class NoFlightSource(FakeSource):
+    def quotes(self, query):
+        day = query.dates.start
+        if day == date(2027, 1, 2):
+            self.calls.append(day)
+            raise PegasusNoFlightDate(f"Pegasus calendar shows no price for {day}")
+        return super().quotes(query)
+
+
+def test_source_calendar_verify_records_calendar_no_flight_without_search_run(
+    tmp_path, capsys
+):
+    backend = FakeBackend()
+    recognition = FakeRecognition()
+    source = NoFlightSource()
+    prepares: list[None] = []
+    db = tmp_path / "travel.db"
+    out_dir = tmp_path / "calendars"
+    code = source_calendar_verify.main(
+        [
+            "--seat", "seat2",
+            "--source", "pegasus",
+            "--origin", "AYT",
+            "--destination", "TLL",
+            "--start", "2027-01-01",
+            "--end", "2027-01-02",
+            "--db", str(db),
+            "--out-dir", str(out_dir),
+            "--log", str(tmp_path / "verify.jsonl"),
+            "--session-log", str(tmp_path / "session.jsonl"),
+        ],
+        fetch=lambda url, seat: _view(),
+        open_backend=lambda seat: backend,
+        recognition_factory=lambda: recognition,
+        source_factory=lambda session: source,
+        prepare=lambda session: prepares.append(None),
+        load_seat=lambda path, sid: _seat(),
+        clock=lambda: _NOW,
+        sleep=lambda s: None,
+    )
+    assert code == 0
+    assert source.calls == [date(2027, 1, 1), date(2027, 1, 2)]
+    assert len(prepares) == 1
+    assert source.returns == 1
+    summary = json.loads((tmp_path / "verify.jsonl").read_text().splitlines()[0])
+    assert summary["statuses"] == {
+        "verified": 1,
+        "no_direct_offer": 0,
+        "no_flight": 1,
+        "failed": 0,
+    }
+    with TravelStore(db) as store:
+        verifications = store.load_calendar_verifications(
+            source="pegasus", latest_only=True
+        )
+    by_date = {item.travel_date: item for item in verifications}
+    assert by_date[date(2027, 1, 1)].status is VerificationStatus.VERIFIED
+    no_flight = by_date[date(2027, 1, 2)]
+    assert no_flight.status is VerificationStatus.NO_FLIGHT
+    assert no_flight.search_run_id is None
+    assert "no price" in " ".join(no_flight.notes)
+    markdown = (
+        out_dir / "pegasus_AYT_TLL_2027-01-01_2027-01-02.md"
+    ).read_text(encoding="utf-8")
+    assert "∅" in markdown
+    assert "no_flight" in markdown
     assert '"ok": true' in capsys.readouterr().out
