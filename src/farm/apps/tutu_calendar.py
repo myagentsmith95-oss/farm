@@ -16,14 +16,21 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
+from farm.apps.calendar_viewport import (
+    CalendarContent,
+    center_calendar_viewport,
+)
 from farm.apps.session import AppSession, ScreenSnapshot
 from farm.apps.tutu import (
     _WAIT_S,
-    RUSSIAN_MONTHS,
     TUTU_PLACES,
     TutuPlace,
     TutuQuoteSource,
     validate_tutu_scope,
+)
+from farm.apps.tutu_calendar_view import (
+    TutuCalendarSnapshot,
+    day_token_number,
 )
 from farm.travel.calendar import (
     CalendarPriceObservation,
@@ -33,15 +40,10 @@ from farm.travel.calendar import (
 from farm.travel.model import Money
 from farm.vision.recognition import Detection
 
-_MONTH_BY_NAME: dict[str, int] = {
-    name.casefold(): number for number, name in RUSSIAN_MONTHS.items()
-}
-_DAY_RE = re.compile(r"^(\d{1,2})$")
 _PRICE_RE = re.compile(r"^(?:от\s*)?(\d[\d\s]{0,12}?)\s*(?:[₽P])?$", re.IGNORECASE)
-_YEAR_RE = re.compile(r"\b(20\d{2})\b")
-_ROW_TOLERANCE = 30.0
-_DAY_PRICE_DELTA = 21.0
-_MAX_COLUMN_TOLERANCE = 42.0
+_ROW_TOLERANCE_FRACTION = 30.0 / 1080.0
+_DAY_PRICE_DELTA_FRACTION = 21.0 / 1080.0
+_MAX_COLUMN_TOLERANCE_FRACTION = 42.0 / 494.0
 
 
 @dataclass(frozen=True)
@@ -60,33 +62,18 @@ def _center_y(det: Detection) -> float:
     return float(det.box[1]) + float(det.box[3]) / 2.0
 
 
-def _month_header(text: str) -> tuple[int, int] | None:
-    lowered = text.strip().casefold()
-    year_match = _YEAR_RE.search(lowered)
-    if year_match is None:
-        return None
-    for name, month in _MONTH_BY_NAME.items():
-        if name in lowered:
-            return (int(year_match.group(1)), month)
-    return None
-
-
-def _month_headers(
-    snapshot: ScreenSnapshot,
-) -> list[tuple[int, int, float]]:
-    headers: list[tuple[int, int, float]] = []
-    for det in snapshot.detections:
-        if not det.text:
-            continue
-        key = _month_header(det.text)
-        if key is not None:
-            headers.append((key[0], key[1], _center_y(det)))
-    headers.sort(key=lambda item: item[2])
-    return headers
+def _crop_geometry(snapshot: ScreenSnapshot) -> tuple[float, float]:
+    area = snapshot.view.area or (
+        0,
+        0,
+        snapshot.view.width - 1,
+        snapshot.view.height - 1,
+    )
+    return float(area[0]), float(area[2] - area[0] + 1)
 
 
 def visible_tutu_months(snapshot: ScreenSnapshot) -> tuple[tuple[int, int], ...]:
-    return tuple((year, month) for year, month, _ in _month_headers(snapshot))
+    return TutuCalendarSnapshot(snapshot).visible_months
 
 
 def _parse_price(det: Detection) -> _PriceCell | None:
@@ -153,23 +140,26 @@ def _parse_month_section(
 ) -> list[CalendarPriceObservation]:
     last_day = month_calendar.monthrange(year, month)[1]
     first_weekday = date(year, month, 1).weekday()  # Monday=0
+    height = snapshot.view.height
+    _, crop_w = _crop_geometry(snapshot)
+    row_tolerance = _ROW_TOLERANCE_FRACTION * height
+    day_price_delta = _DAY_PRICE_DELTA_FRACTION * height
+    max_column_tolerance = _MAX_COLUMN_TOLERANCE_FRACTION * crop_w
     detections = [
         det
         for det in snapshot.detections
         if det.text
         and header_y < _center_y(det) < section_end_y
-        and _center_y(det) < 0.94 * snapshot.view.height
+        and _center_y(det) < 0.94 * height
     ]
     days: list[tuple[Detection, int]] = []
     prices: list[_PriceCell] = []
     for det in detections:
         text = (det.text or "").strip()
-        day_match = _DAY_RE.fullmatch(text)
-        if day_match is not None:
-            day_value = int(day_match.group(1))
-            if 1 <= day_value <= last_day:
-                days.append((det, day_value))
-                continue
+        day_value = day_token_number(text)
+        if day_value is not None and 1 <= day_value <= last_day:
+            days.append((det, day_value))
+            continue
         price_cell = _parse_price(det)
         if price_cell is not None:
             prices.append(price_cell)
@@ -189,19 +179,19 @@ def _parse_month_section(
     if spacing <= 0:
         return []
     column_step = spacing / 6.0
-    max_col_tolerance = min(_MAX_COLUMN_TOLERANCE, column_step * 0.48)
+    max_col_tolerance = min(max_column_tolerance, column_step * 0.48)
 
     row_anchors = [_center_y(det) for det, _ in days] + [
-        price.center_y - _DAY_PRICE_DELTA for price in prices
+        price.center_y - day_price_delta for price in prices
     ]
-    row_centers = _cluster_centers(row_anchors, _ROW_TOLERANCE)
+    row_centers = _cluster_centers(row_anchors, row_tolerance)
     if not row_centers:
         return []
 
     def row_index(y: float) -> int | None:
         distances = [abs(y - center) for center in row_centers]
         best = min(range(len(row_centers)), key=lambda i: distances[i])
-        return best if distances[best] <= _ROW_TOLERANCE else None
+        return best if distances[best] <= row_tolerance else None
 
     day_cells: dict[tuple[int, int], tuple[Detection, int]] = {}
     for det, day_value in days:
@@ -215,7 +205,7 @@ def _parse_month_section(
 
     price_cells: dict[tuple[int, int], _PriceCell] = {}
     for cell in prices:
-        row = row_index(cell.center_y - _DAY_PRICE_DELTA)
+        row = row_index(cell.center_y - day_price_delta)
         if row is None:
             continue
         col = min(
@@ -276,6 +266,42 @@ def _parse_month_section(
     return observations
 
 
+def parse_tutu_month(
+    snapshot: ScreenSnapshot,
+    *,
+    year: int,
+    month: int,
+    origin_city: str,
+    destination_city: str,
+    source: str = "tutu",
+    observed_at: datetime,
+) -> tuple[CalendarPriceObservation, ...]:
+    """Extract one centered Tutu month grid."""
+    headers = TutuCalendarSnapshot(snapshot).headers
+    for index, item in enumerate(headers):
+        if (item[0], item[1]) != (year, month):
+            continue
+        next_y = (
+            headers[index + 1][2]
+            if index + 1 < len(headers)
+            else float(snapshot.view.height)
+        )
+        return tuple(
+            _parse_month_section(
+                snapshot,
+                year=year,
+                month=month,
+                header_y=item[2],
+                section_end_y=next_y,
+                origin_city=origin_city,
+                destination_city=destination_city,
+                source=source,
+                observed_at=observed_at,
+            )
+        )
+    return ()
+
+
 def parse_tutu_calendar(
     snapshot: ScreenSnapshot,
     *,
@@ -285,9 +311,9 @@ def parse_tutu_calendar(
     observed_at: datetime,
 ) -> tuple[CalendarPriceObservation, ...]:
     """Extract visible Tutu calendar cells for all visible month grids."""
-    headers = _month_headers(snapshot)
+    headers = TutuCalendarSnapshot(snapshot).headers
     observations: list[CalendarPriceObservation] = []
-    for index, (year, month, header_y) in enumerate(headers):
+    for index, (year, month, header_y, _) in enumerate(headers):
         next_y = (
             headers[index + 1][2]
             if index + 1 < len(headers)
@@ -374,6 +400,37 @@ class TutuCalendarSource:
         self._session.wait_settled(timeout_s=4.0, poll_s=0.15, stable_reads=3)
 
     @staticmethod
+    def _month_keys(
+        start_date: date, end_date: date
+    ) -> list[tuple[int, int]]:
+        keys: list[tuple[int, int]] = []
+        year, month = start_date.year, start_date.month
+        end_key = (end_date.year, end_date.month)
+        while (year, month) <= end_key:
+            keys.append((year, month))
+            month += 1
+            if month > 12:
+                year += 1
+                month = 1
+        return keys
+
+    def _nudge_month(
+        self, snapshot: ScreenSnapshot, day: date
+    ) -> None:
+        visible = list(TutuCalendarSnapshot(snapshot).visible_months)
+        target_key = (day.year, day.month)
+        if not visible:
+            direction = "up"
+        else:
+            target_index = target_key[0] * 12 + target_key[1]
+            nearest = min(
+                visible,
+                key=lambda key: abs(key[0] * 12 + key[1] - target_index),
+            )
+            direction = "up" if target_key > nearest else "down"
+        self._scroll_months(direction, guard_snapshot=snapshot)
+
+    @staticmethod
     def _requested_dates(start_date: date, end_date: date) -> list[date]:
         return [
             start_date + timedelta(days=offset)
@@ -451,55 +508,41 @@ class TutuCalendarSource:
             "Даты поездки", timeout_s=_WAIT_S, settle_first=True
         )
 
-        target_start_key = (start_date.year, start_date.month)
-        target_end_key = (end_date.year, end_date.month)
         collected: dict[date, CalendarPriceObservation] = {}
+        for year, month in self._month_keys(start_date, end_date):
+            month_start = date(year, month, 1)
 
-        # Phase 1: bring the start month into view without overshooting it.
-        for _ in range(24):
-            snapshot = self._session.snapshot()
-            visible = visible_tutu_months(snapshot)
-            if not visible:
-                self._scroll_months("up", guard_snapshot=snapshot)
-                continue
-            if target_start_key < min(visible):
-                self._scroll_months("down", guard_snapshot=snapshot)
-                continue
-            if target_start_key > max(visible):
-                self._scroll_months("up", guard_snapshot=snapshot)
-                continue
-            break
+            def observe_month(snapshot: ScreenSnapshot) -> CalendarContent | None:
+                return TutuCalendarSnapshot(snapshot).month_viewport_content(
+                    month_start
+                )
 
-        # Phase 2: sweep forward through the requested range, collecting every
-        # visible month grid without alternating direction.
-        stalled = 0
-        for _ in range(36):
-            snapshot = self._session.snapshot()
+            def nudge_month(snapshot: ScreenSnapshot) -> None:
+                self._nudge_month(snapshot, month_start)
+
+            result = center_calendar_viewport(
+                self._session,
+                observe_month,
+                nudge_missing=nudge_month,
+                tolerance_px=28.0,
+                margin_px=10.0,
+                max_attempts=16,
+            )
             observed_at = self._now()
-            parsed = parse_tutu_calendar(
-                snapshot,
+            parsed = parse_tutu_month(
+                result.snapshot,
+                year=year,
+                month=month,
                 origin_city=origin_code,
                 destination_city=destination_code,
                 source=self.name,
                 observed_at=observed_at,
             )
-            changed = False
             for observation in parsed:
                 if start_date <= observation.travel_date <= end_date:
-                    changed = self._merge(collected, observation) or changed
-            missing = [day for day in requested_dates if day not in collected]
-            if not missing:
+                    self._merge(collected, observation)
+            if all(day in collected for day in requested_dates):
                 break
-            visible = visible_tutu_months(snapshot)
-            if visible and min(visible) > target_end_key:
-                break
-            if changed:
-                stalled = 0
-            else:
-                stalled += 1
-                if stalled >= 3:
-                    break
-            self._scroll_months("up", guard_snapshot=snapshot)
 
         observations: list[CalendarPriceObservation] = []
         for day in requested_dates:

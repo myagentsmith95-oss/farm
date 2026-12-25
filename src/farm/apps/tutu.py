@@ -7,14 +7,18 @@ HID/HDMI actions, guards, snapshots and receipts.
 
 from __future__ import annotations
 
-import re
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
-from farm.apps.geometry import detection_center_y, relative_center
+from farm.apps.calendar_viewport import center_calendar_viewport
+from farm.apps.geometry import relative_center
 from farm.apps.session import AppSession, ScreenSnapshot, ScreenTimeoutError
+from farm.apps.tutu_calendar_view import (
+    RUSSIAN_MONTHS,
+    TutuCalendarSnapshot,
+)
 from farm.apps.tutu_results import parse_tutu_offers
 from farm.travel.filters import filter_offers
 from farm.travel.model import Airport, Cabin, Coverage, LegOffer, LegQuery, QuoteBatch
@@ -26,22 +30,7 @@ from farm.vision.recognition import Detection
 TUTU_FORBIDDEN_SCREENS: tuple[str, ...] = ("Выберите тариф", "Оформить билеты")
 _WAIT_S = 20.0
 
-RUSSIAN_MONTHS: dict[int, str] = {
-    1: "Январь",
-    2: "Февраль",
-    3: "Март",
-    4: "Апрель",
-    5: "Май",
-    6: "Июнь",
-    7: "Июль",
-    8: "Август",
-    9: "Сентябрь",
-    10: "Октябрь",
-    11: "Ноябрь",
-    12: "Декабрь",
-}
-_MONTH_NAMES_LOWER = tuple(name.casefold() for name in RUSSIAN_MONTHS.values())
-_MONTH_BY_NAME = {name.casefold(): number for number, name in RUSSIAN_MONTHS.items()}
+
 class TutuError(RuntimeError):
     """Base error for the Tutu adapter."""
 
@@ -305,77 +294,44 @@ class TutuQuoteSource:
         except ScreenTimeoutError:
             pass
 
+    def _nudge_calendar_month(
+        self, snapshot: ScreenSnapshot, day: date
+    ) -> None:
+        calendar = TutuCalendarSnapshot(snapshot)
+        visible = list(calendar.visible_months)
+        target_key = (day.year, day.month)
+        if not visible:
+            direction = "up"
+        else:
+            target_index = target_key[0] * 12 + target_key[1]
+            nearest = min(
+                visible,
+                key=lambda key: abs(key[0] * 12 + key[1] - target_index),
+            )
+            direction = "up" if target_key > nearest else "down"
+        self._scroll_date_picker(direction, guard_snapshot=snapshot)
+
     def _select_date(
         self, day: date, *, snapshot: ScreenSnapshot
     ) -> ScreenSnapshot:
         self._session.tap_text(
             "Когда", exact=True, timeout_s=_WAIT_S, snapshot=snapshot
         )
-        snapshot = self._session.wait_for(
+        self._session.wait_for(
             "Даты поездки", timeout_s=_WAIT_S, settle_first=True
         )
         month_title = f"{RUSSIAN_MONTHS[day.month]} {day.year}"
-        target_key = (day.year, day.month)
-        day_det: Detection | None = None
-        for _ in range(24):
-            headers: list[tuple[float, str, Detection]] = []
-            for det in snapshot.detections:
-                text = (det.text or "").strip().casefold()
-                if any(name in text for name in _MONTH_NAMES_LOWER) and re.search(
-                    r"\b20\d{2}\b", text
-                ):
-                    headers.append((detection_center_y(det), text, det))
-            headers.sort(key=lambda item: item[0])
-            target_header = next(
-                (item for item in headers if month_title.casefold() in item[1]),
-                None,
-            )
-            if target_header is not None:
-                header_y = target_header[0]
-                next_y = next(
-                    (item[0] for item in headers if item[0] > header_y),
-                    1e9,
-                )
-                for det in snapshot.detections:
-                    if (det.text or "").strip() != str(day.day):
-                        continue
-                    cy = detection_center_y(det)
-                    if header_y < cy < next_y:
-                        day_det = det
-                        break
-                if day_det is not None:
-                    break
-                # Header visible but its grid rows may still be below the
-                # fold; nudge upward and read the grid again.
-                self._scroll_date_picker("up", guard_snapshot=snapshot)
-                snapshot = self._session.wait_for(
-                    "Даты поездки", timeout_s=_WAIT_S, settle_first=True
-                )
-                continue
-            visible: list[tuple[int, int]] = []
-            for _, text, _det in headers:
-                year_match = re.search(r"\b(20\d{2})\b", text)
-                month = next(
-                    (
-                        number
-                        for name, number in _MONTH_BY_NAME.items()
-                        if name in text
-                    ),
-                    None,
-                )
-                if year_match is not None and month is not None:
-                    visible.append((int(year_match.group(1)), month))
-            if visible and target_key > max(visible):
-                direction = "up"
-            elif visible and target_key < min(visible):
-                direction = "down"
-            else:
-                direction = "up"
-            self._scroll_date_picker(direction, guard_snapshot=snapshot)
-            snapshot = self._session.wait_for(
-                "Даты поездки", timeout_s=_WAIT_S, settle_first=True
-            )
-        else:
+        result = center_calendar_viewport(
+            self._session,
+            lambda snap: TutuCalendarSnapshot(snap).month_viewport_content(day),
+            nudge_missing=lambda snap: self._nudge_calendar_month(snap, day),
+            tolerance_px=28.0,
+            margin_px=10.0,
+            max_attempts=14,
+        )
+        snapshot = result.snapshot
+        day_det: Detection | None = TutuCalendarSnapshot(snapshot).locate_day(day)
+        if day_det is None:
             raise TutuAutomationError(
                 f"day {day.day} is not visible in {month_title!r}"
             )

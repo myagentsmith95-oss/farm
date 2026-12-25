@@ -358,9 +358,9 @@ class FakeTutuSession:
         elif self.state == "calendar":
             dets = [
                 _det("Даты поездки", x=736, y=115, w=180, h=30),
-                _det("Февраль 2027", x=728, y=488, w=134, h=32),
+                _det("Февраль 2027", x=728, y=387, w=134, h=32),
                 _det("Март 2027", x=728, y=784, w=104, h=27),
-                _det(self.search_day, x=946, y=603, w=26, h=26),
+                _det(self.search_day, x=946, y=502, w=26, h=26),
                 _det("Выбрать", x=1035, y=940, w=80, h=30),
             ]
         else:

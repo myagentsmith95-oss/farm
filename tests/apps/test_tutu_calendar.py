@@ -6,13 +6,17 @@ from datetime import date, datetime, timezone
 
 import cv2
 import numpy as np
+import pytest
 
+from farm.apps.calendar_viewport import plan_calendar_centering
 from farm.apps.session import ScreenSnapshot
 from farm.apps.tutu_calendar import (
     TutuCalendarSource,
     parse_tutu_calendar,
+    parse_tutu_month,
     visible_tutu_months,
 )
+from farm.apps.tutu_calendar_view import TutuCalendarSnapshot
 from farm.travel.calendar import ObservationStatus
 from farm.vision.frames import FrameView
 from farm.vision.recognition import Detection, FrameImage
@@ -120,6 +124,89 @@ def test_parse_tutu_calendar_assigns_prices_by_grid_geometry():
     assert unavailable.price is None
     assert by_date[date(2027, 1, 10)].price is not None
     assert by_date[date(2027, 1, 10)].price.amount_minor == 806500
+
+
+def _scaled_calendar_snapshot(factor: float) -> ScreenSnapshot:
+    base = _calendar_snapshot()
+    area = tuple(int(value * factor) for value in (713, 0, 1206, 1079))
+    view = FrameView(
+        jpeg=_JPEG,
+        width=int(1920 * factor),
+        height=int(1080 * factor),
+        area=area,  # type: ignore[arg-type]
+        source="TEST",
+        captured_ns=778,
+    )
+    detections = tuple(
+        Detection(
+            box=tuple(value * factor for value in det.box),  # type: ignore[arg-type]
+            score=det.score,
+            text=det.text,
+            label=det.label,
+            engine=det.engine,
+        )
+        for det in base.detections
+    )
+    return ScreenSnapshot(
+        view=view,
+        frame=FrameImage.from_view(view),
+        detections=detections,
+    )
+
+
+def test_tutu_calendar_snapshot_measures_month_for_viewport_centering():
+    snapshot = _calendar_snapshot()
+    calendar = TutuCalendarSnapshot(snapshot)
+    content = calendar.month_viewport_content(date(2027, 1, 1))
+    assert content is not None
+    assert content.content_top == pytest.approx(365.0)
+    assert content.viewport.safe_top < content.content_top
+    assert content.content_bottom < content.viewport.safe_bottom
+    plan = plan_calendar_centering(content, tolerance_px=28.0, margin_px=10.0)
+    assert plan.complete is True
+    assert calendar.locate_day(date(2027, 1, 10)) is not None
+
+
+def test_tutu_calendar_parser_is_scale_invariant():
+    base = _calendar_snapshot()
+    scaled = _scaled_calendar_snapshot(2.0)
+    results = []
+    for snapshot in (base, scaled):
+        observations = parse_tutu_calendar(
+            snapshot,
+            origin_city="MOW",
+            destination_city="HEL",
+            source="tutu",
+            observed_at=_NOW,
+        )
+        results.append(
+            {
+                item.travel_date: (
+                    item.status,
+                    item.price.amount_minor if item.price else None,
+                    item.price.currency if item.price else None,
+                )
+                for item in observations
+            }
+        )
+    assert results[0] == results[1]
+    assert all(
+        value[2] in (None, "RUB") for value in results[0].values()
+    )
+
+
+def test_parse_tutu_month_extracts_only_requested_month():
+    observations = parse_tutu_month(
+        _calendar_snapshot(),
+        year=2027,
+        month=1,
+        origin_city="MOW",
+        destination_city="HEL",
+        source="tutu",
+        observed_at=_NOW,
+    )
+    assert len(observations) == 10
+    assert all(item.travel_date.month == 1 for item in observations)
 
 
 class FakeCalendarSession:
@@ -268,4 +355,4 @@ def test_tutu_calendar_source_scans_directed_market_and_fills_failed_dates():
     assert "date not seen in calendar scan" in missing.notes
     assert ("type_text", "Moscow") in session.actions
     assert ("type_text", "Antalya") in session.actions
-    assert any(action[0] == "swipe" for action in session.actions)
+    assert not any(action[0] == "swipe" for action in session.actions)
