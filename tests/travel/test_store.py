@@ -2,6 +2,7 @@
 
 import sqlite3
 import stat
+import threading
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -368,6 +369,35 @@ def test_calendar_verifications_append_link_and_latest_view(tmp_path):
     ]
     assert latest == [verified]
     assert loaded_offer is not None and loaded_offer.price.amount_minor == 1800000
+
+
+def test_concurrent_writers_serialize_with_wal(tmp_path):
+    path = tmp_path / "travel.db"
+
+    def write_batch(offset: int) -> None:
+        with TravelStore(path) as store:
+            for index in range(10):
+                batch = QuoteBatch(
+                    "tutu",
+                    _query(),
+                    (
+                        offer(
+                            day=date(2027, 1, 1) + timedelta(days=offset + index),
+                            price_minor=1000 + offset * 100 + index,
+                        ),
+                    ),
+                    Coverage(),
+                    now(),
+                )
+                store.save_batch(batch)
+
+    threads = [threading.Thread(target=write_batch, args=(offset,)) for offset in (0, 10)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    with TravelStore(path) as store:
+        assert len(store.load_offers()) == 20
 
 
 def test_calendar_verification_can_be_standalone_for_gridless_source(tmp_path):

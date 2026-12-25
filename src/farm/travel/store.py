@@ -235,9 +235,12 @@ class TravelStore:
         self.path = Path(path)
         if str(path) != ":memory:":
             self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(str(path))
+        self._db = sqlite3.connect(str(path), timeout=30.0)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys = ON")
+        self._db.execute("PRAGMA busy_timeout = 30000")
+        if str(path) != ":memory:":
+            self._db.execute("PRAGMA journal_mode = WAL")
         self._init_schema()
         if str(path) != ":memory:":
             try:
