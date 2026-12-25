@@ -6,10 +6,11 @@ visible-card OCR parsing live here. AppSession remains app-agnostic.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
+from farm.apps.pegasus_calendar import CalendarDayKind
 from farm.apps.pegasus_errors import (
     PegasusAutomationError,
     PegasusUnsupportedQuery,
@@ -200,6 +201,31 @@ class PegasusQuoteSource:
             region=(0.0, 0.80, 1.0, 1.0),
         )
         session.wait_for(_SEARCH_FORM_ANCHOR, timeout_s=_WAIT_S)
+
+    def calendar_day_kinds(
+        self,
+        origin: str,
+        destination: str,
+        days: Sequence[date],
+    ) -> dict[date, CalendarDayKind]:
+        """Classify flight/no-flight dates from month-level calendar grids."""
+        requested = tuple(dict.fromkeys(days))
+        if not requested:
+            return {}
+        origin_place = self._place(origin)
+        destination_place = self._place(destination)
+        self._ensure_search_form()
+        if self._manage_preferences:
+            self.ensure_preferences()
+        flow = PegasusFlow(self._session)
+        flow.select_route(
+            origin_search=origin_place.search_text,
+            origin_display=origin_place.display_text,
+            destination_search=destination_place.search_text,
+            destination_display=destination_place.display_text,
+        )
+        flow.tap_top_exact("One-way")
+        return flow.classify_calendar_days(requested)
 
     def quotes(self, query: LegQuery) -> QuoteBatch:
         days = query.dates.all_dates()

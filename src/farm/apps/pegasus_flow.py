@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date
 
@@ -494,6 +495,61 @@ class PegasusFlow:
                 f"Pegasus calendar currency is {currency}; expected EUR"
             )
         return result.snapshot
+
+    def classify_calendar_days(
+        self, days: Sequence[date]
+    ) -> dict[date, CalendarDayKind]:
+        """Classify requested dates from one date-picker session per month.
+
+        The picker is opened once and each month is centered once. Every
+        requested day is assessed from that settled month snapshot; only
+        visually ambiguous days trigger an extra confirmation snapshot. This
+        keeps no-flight classification cheap and avoids reopening the picker
+        for every calendar date.
+        """
+        requested = tuple(dict.fromkeys(days))
+        if not requested:
+            return {}
+        self._session.tap_text(
+            "Departure date",
+            exact=True,
+            timeout_s=_WAIT_S,
+        )
+        self._session.wait_for("Date Selection", timeout_s=_WAIT_S)
+        self._settle_calendar()
+        by_month: dict[tuple[int, int], list[date]] = {}
+        for day in requested:
+            by_month.setdefault((day.year, day.month), []).append(day)
+        kinds: dict[date, CalendarDayKind] = {}
+        try:
+            for month_days in by_month.values():
+                snapshot = self._center_calendar_month(month_days[0])
+                calendar = PegasusCalendarSnapshot(snapshot)
+                for day in month_days:
+                    assessment = calendar.assess_day(day)
+                    if assessment is None:
+                        kinds[day] = CalendarDayKind.AMBIGUOUS
+                        continue
+                    if assessment.kind is CalendarDayKind.AMBIGUOUS:
+                        _, assessment = self._confirm_ambiguous_calendar_day(
+                            day, assessment
+                        )
+                    kinds[day] = assessment.kind
+        except BaseException:
+            try:
+                self._close_date_picker()
+            except Exception:  # noqa: BLE001 - preserve the original failure
+                pass
+            raise
+        self._close_date_picker()
+        return kinds
+
+    def _close_date_picker(self) -> None:
+        snapshot = self._session.snapshot()
+        if snapshot.matching_text("Date Selection", mode="contains") is None:
+            return
+        self.tap_top_exact("X")
+        self._session.wait_for("SEARCH CHEAP", timeout_s=_WAIT_S)
 
     def _pick_calendar_day(
         self, day: date

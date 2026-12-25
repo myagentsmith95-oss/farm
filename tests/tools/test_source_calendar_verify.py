@@ -8,6 +8,7 @@ from datetime import date, datetime, timezone
 import cv2
 import numpy as np
 
+from farm.apps.pegasus_calendar import CalendarDayKind
 from farm.apps.pegasus_errors import PegasusNoFlightDate
 from farm.contracts.actions import Key
 from farm.travel.calendar import VerificationStatus
@@ -218,4 +219,128 @@ def test_source_calendar_verify_records_calendar_no_flight_without_search_run(
     ).read_text(encoding="utf-8")
     assert "∅" in markdown
     assert "no_flight" in markdown
+    assert '"ok": true' in capsys.readouterr().out
+
+
+class MonthSource(FakeSource):
+    def __init__(self) -> None:
+        super().__init__()
+        self.calendar_calls: list[tuple[str, str, tuple[date, ...]]] = []
+
+    def calendar_day_kinds(self, origin, destination, days):
+        self.calendar_calls.append((origin, destination, tuple(days)))
+        return {
+            date(2027, 1, 1): CalendarDayKind.FLIGHT,
+            date(2027, 1, 2): CalendarDayKind.NO_FLIGHT,
+            date(2027, 1, 3): CalendarDayKind.AMBIGUOUS,
+        }
+
+
+def test_source_calendar_verify_skips_searches_for_month_scan_no_flight(
+    tmp_path, capsys
+):
+    backend = FakeBackend()
+    recognition = FakeRecognition()
+    source = MonthSource()
+    prepares: list[None] = []
+    db = tmp_path / "travel.db"
+    out_dir = tmp_path / "calendars"
+    code = source_calendar_verify.main(
+        [
+            "--seat", "seat2",
+            "--source", "pegasus",
+            "--origin", "AYT",
+            "--destination", "TLL",
+            "--start", "2027-01-01",
+            "--end", "2027-01-03",
+            "--db", str(db),
+            "--out-dir", str(out_dir),
+            "--log", str(tmp_path / "verify.jsonl"),
+            "--session-log", str(tmp_path / "session.jsonl"),
+        ],
+        fetch=lambda url, seat: _view(),
+        open_backend=lambda seat: backend,
+        recognition_factory=lambda: recognition,
+        source_factory=lambda session: source,
+        prepare=lambda session: prepares.append(None),
+        load_seat=lambda path, sid: _seat(),
+        clock=lambda: _NOW,
+        sleep=lambda s: None,
+    )
+    assert code == 0
+    assert source.calendar_calls == [
+        (
+            "AYT",
+            "TLL",
+            (
+                date(2027, 1, 1),
+                date(2027, 1, 2),
+                date(2027, 1, 3),
+            ),
+        )
+    ]
+    # Flight and ambiguous dates go through a real search; no-flight is skipped.
+    assert source.calls == [date(2027, 1, 1), date(2027, 1, 3)]
+    assert len(prepares) == 1
+    assert source.preferences == 1
+    summary = json.loads((tmp_path / "verify.jsonl").read_text().splitlines()[0])
+    assert summary["calendar_scan"] == "month-level"
+    assert summary["statuses"] == {
+        "verified": 2,
+        "no_direct_offer": 0,
+        "no_flight": 1,
+        "failed": 0,
+    }
+    with TravelStore(db) as store:
+        verifications = store.load_calendar_verifications(
+            source="pegasus", latest_only=True
+        )
+    by_date = {item.travel_date: item for item in verifications}
+    assert by_date[date(2027, 1, 2)].status is VerificationStatus.NO_FLIGHT
+    assert by_date[date(2027, 1, 2)].search_run_id is None
+    assert "month-level" in " ".join(by_date[date(2027, 1, 2)].notes)
+    assert '"ok": true' in capsys.readouterr().out
+
+
+class FailingMonthSource(FakeSource):
+    def calendar_day_kinds(self, origin, destination, days):
+        raise RuntimeError("calendar month unavailable")
+
+
+def test_source_calendar_verify_falls_back_to_per_day_if_month_scan_fails(
+    tmp_path, capsys
+):
+    backend = FakeBackend()
+    recognition = FakeRecognition()
+    source = FailingMonthSource()
+    db = tmp_path / "travel.db"
+    out_dir = tmp_path / "calendars"
+    code = source_calendar_verify.main(
+        [
+            "--seat", "seat2",
+            "--source", "pegasus",
+            "--origin", "AYT",
+            "--destination", "TLL",
+            "--start", "2027-01-01",
+            "--end", "2027-01-02",
+            "--db", str(db),
+            "--out-dir", str(out_dir),
+            "--log", str(tmp_path / "verify.jsonl"),
+            "--session-log", str(tmp_path / "session.jsonl"),
+        ],
+        fetch=lambda url, seat: _view(),
+        open_backend=lambda seat: backend,
+        recognition_factory=lambda: recognition,
+        source_factory=lambda session: source,
+        prepare=lambda session: None,
+        load_seat=lambda path, sid: _seat(),
+        clock=lambda: _NOW,
+        sleep=lambda s: None,
+    )
+    assert code == 0
+    assert source.calls == [date(2027, 1, 1), date(2027, 1, 2)]
+    summary = json.loads((tmp_path / "verify.jsonl").read_text().splitlines()[0])
+    assert summary["calendar_scan"] == "per-day fallback"
+    assert "RuntimeError: calendar month unavailable" in summary["calendar_scan_error"]
+    assert summary["statuses"]["verified"] == 2
     assert '"ok": true' in capsys.readouterr().out

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Build a verified day calendar for a source without a price grid.
 
-Pegasus and Wizz do not expose a Tutu-style price calendar, so this tool
-searches every date in the requested range, appends search runs/offers and
-standalone calendar verifications (observation_id is NULL), then exports the
-same Markdown/CSV calendar format. Search-only: never logs in, books or pays.
+Pegasus and Wizz do not expose a Tutu-style price calendar. Pegasus is first
+scanned at month level from one date-picker session: no-flight dates are
+recorded without searching, and only flight (or ambiguous) dates run a full
+search. If month-level scanning is unavailable or fails, the tool falls back
+to searching every date. Every result is appended as standalone calendar
+verifications (observation_id is NULL), then exported as Markdown/CSV.
+Search-only: never logs in, books or pays.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from farm.apps.pegasus import PEGASUS_FORBIDDEN_SCREENS, PegasusQuoteSource  # noqa: E402
+from farm.apps.pegasus_calendar import CalendarDayKind  # noqa: E402
 from farm.apps.pegasus_errors import PegasusNoFlightDate  # noqa: E402
 from farm.apps.session import AppSession  # noqa: E402
 from farm.apps.wizzair import WIZZ_FORBIDDEN_SCREENS, WizzAirQuoteSource  # noqa: E402
@@ -165,7 +169,31 @@ def main(
         )
         preferences_verified = False
         need_prepare = True
+        calendar_kinds: dict[date, CalendarDayKind] = {}
+        calendar_scan_error: str | None = None
+        all_days = [
+            start + timedelta(days=offset)
+            for offset in range((end - start).days + 1)
+        ]
         try:
+            classify_calendar = getattr(source, "calendar_day_kinds", None)
+            if source_name == "pegasus" and callable(classify_calendar):
+                try:
+                    prepare_fn(session)
+                    if (
+                        callable(source_preferences)
+                        and not preferences_verified
+                    ):
+                        source_preferences()
+                        preferences_verified = True
+                    need_prepare = False
+                    calendar_kinds = classify_calendar(
+                        origin, destination, all_days
+                    )
+                except Exception as exc:  # noqa: BLE001 - fall back to per-day
+                    calendar_scan_error = f"{type(exc).__name__}: {exc}"
+                    calendar_kinds = {}
+                    need_prepare = True
             day = start
             while day <= end:
                 query = LegQuery(
@@ -174,6 +202,24 @@ def main(
                     DateRange(day, day),
                     direct_only=True,
                 )
+                if calendar_kinds.get(day) is CalendarDayKind.NO_FLIGHT:
+                    no_flight = CalendarVerification(
+                        observation_id=None,
+                        source=source_name,
+                        origin_city=origin,
+                        destination_city=destination,
+                        travel_date=day,
+                        status=VerificationStatus.NO_FLIGHT,
+                        verified_at=now_fn(),
+                        notes=(
+                            "month-level calendar scan classified this date as "
+                            "no flight (no price marker or bold day signal)",
+                        ),
+                    )
+                    store.save_calendar_verification(no_flight)
+                    attempt_counts[no_flight.status.value] += 1
+                    day += timedelta(days=1)
+                    continue
                 for _ in range(1 + args.retries):
                     try:
                         if need_prepare:
@@ -290,6 +336,16 @@ def main(
                     "ok": True,
                     "attempts": attempt_counts,
                     "statuses": latest_counts,
+                    "calendar_scan": (
+                        "per-day fallback"
+                        if calendar_scan_error is not None
+                        else (
+                            "month-level"
+                            if calendar_kinds
+                            else "not available"
+                        )
+                    ),
+                    "calendar_scan_error": calendar_scan_error,
                     "csv": str(csv_path),
                     "markdown": str(md_path),
                 }

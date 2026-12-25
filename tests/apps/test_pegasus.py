@@ -699,6 +699,27 @@ def test_pegasus_select_date_skips_no_flight_day_and_closes_picker():
     assert ("tap_detection", "X") in session.actions
 
 
+def test_pegasus_month_scan_classifies_all_days_with_one_picker_open():
+    session = JanCalendarSession(
+        route_from="Antalya", route_to="Tallinn"
+    )
+    source = PegasusQuoteSource(
+        session, clock=lambda: _NOW, manage_preferences=False
+    )
+    days = [date(2027, 1, day) for day in range(1, 32)]
+    kinds = source.calendar_day_kinds("AYT", "TLL", days)
+    assert [
+        day.day for day in days if kinds[day] is CalendarDayKind.FLIGHT
+    ] == [2, 6, 9, 13, 16, 20, 23, 27, 30]
+    assert [
+        day.day for day in days if kinds[day] is CalendarDayKind.NO_FLIGHT
+    ] == [1, 3, 4, 5, 7, 8, 10, 11, 12, 14, 15, 17, 18, 19, 21, 22, 24, 25, 26, 28, 29, 31]
+    assert session.state == "form"
+    assert session.actions.count(("tap_text", "Departure date")) == 1
+    assert session.actions.count(("tap_detection", "X")) == 1
+    assert not any(action[0] == "tap_detection" and action[1] == "Confirm Date" for action in session.actions)
+
+
 def test_pegasus_source_flows_guest_search_through_quote_source():
     session = FakePegasusSession()
     source = PegasusQuoteSource(
