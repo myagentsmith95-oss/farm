@@ -24,7 +24,7 @@ from farm.travel.model import (
     Money,
     QuoteBatch,
 )
-from farm.travel.store import SCHEMA_VERSION, TravelStore
+from farm.travel.store import SCHEMA, SCHEMA_VERSION, TravelStore
 from tests.travel.helpers import AYT, VKO, WINDOW_9_14, local_dt, now, offer
 
 
@@ -398,6 +398,55 @@ def test_concurrent_writers_serialize_with_wal(tmp_path):
         thread.join()
     with TravelStore(path) as store:
         assert len(store.load_offers()) == 20
+
+
+def test_v3_migration_preserves_linked_verifications(tmp_path):
+    path = tmp_path / "v3.db"
+    v3_schema = SCHEMA.replace(
+        "observation_id TEXT REFERENCES calendar_price_observations(id) ON DELETE CASCADE,",
+        "observation_id TEXT NOT NULL REFERENCES calendar_price_observations(id) ON DELETE CASCADE,",
+    )
+    db = sqlite3.connect(path)
+    db.executescript(v3_schema)
+    db.execute("PRAGMA user_version = 3")
+    db.execute(
+        "INSERT INTO calendar_scan_runs (id, source, origin_city, destination_city,"
+        " date_start, date_end, seat, retrieved_at, notes_json)"
+        " VALUES ('run', 'tutu', 'MOW', 'EVN', '2027-01-01', '2027-01-01',"
+        " 'seat1', '2027-01-01T00:00:00+00:00', '[]')"
+    )
+    db.execute(
+        "INSERT INTO calendar_price_observations (id, run_id, source,"
+        " origin_city, destination_city, travel_date, status, price_minor,"
+        " currency, observed_at, confidence, evidence_ref, notes_json)"
+        " VALUES ('obs', 'run', 'tutu', 'MOW', 'EVN', '2027-01-01',"
+        " 'observed', 1000, 'RUB', '2027-01-01T00:00:00+00:00', 1.0,"
+        " 'frame', '[]')"
+    )
+    db.execute(
+        "INSERT INTO calendar_verifications (id, observation_id, source,"
+        " origin_city, destination_city, travel_date, status, verified_at,"
+        " search_run_id, offer_id, notes_json)"
+        " VALUES ('ver', 'obs', 'tutu', 'MOW', 'EVN', '2027-01-01',"
+        " 'failed', '2027-01-01T01:00:00+00:00', NULL, NULL, '[]')"
+    )
+    db.commit()
+    db.close()
+    with TravelStore(path) as store:
+        migrated = store.load_calendar_verifications(source="tutu")
+        standalone = CalendarVerification(
+            observation_id=None,
+            source="pegasus",
+            origin_city="AYT",
+            destination_city="MOW",
+            travel_date=date(2027, 1, 15),
+            status=VerificationStatus.FAILED,
+            verified_at=datetime(2027, 1, 1, 13, 0, tzinfo=timezone.utc),
+        )
+        store.save_calendar_verification(standalone)
+        all_rows = store.load_calendar_verifications()
+    assert migrated[0].observation_id == "obs"
+    assert len(all_rows) == 2
 
 
 def test_calendar_verification_can_be_standalone_for_gridless_source(tmp_path):

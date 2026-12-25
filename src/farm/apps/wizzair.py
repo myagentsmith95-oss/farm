@@ -369,7 +369,14 @@ class WizzAirQuoteSource:
                 self._session.wait_for("Search flights", timeout_s=5.0)
                 return
             except ScreenTimeoutError:
-                pass
+                # The One-way control can close the picker straight to the
+                # form while OCR is still catching up; do not require an OK
+                # button that is already gone.
+                try:
+                    self._ensure_search_form()
+                    return
+                except WizzAirAutomationError:
+                    pass
         self._session.tap_text("OK", exact=True, timeout_s=_WAIT_S)
         self._session.wait_for("Search flights", timeout_s=_WAIT_S)
 
