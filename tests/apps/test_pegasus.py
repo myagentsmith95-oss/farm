@@ -394,7 +394,7 @@ class FakePegasusSession:
             self.state = "form"
         elif self.state == "results" and query in ("←", "<"):
             self.state = "form"
-        elif self.state == "form" and query == "SEARCH CHEAP FLIGHTS":
+        elif self.state == "form" and query.startswith("SEARCH CHEAP"):
             self.state = "results"
 
     def type_text(self, value, **kwargs):
@@ -562,6 +562,25 @@ def test_pegasus_calendar_month_viewport_content_from_live_fixture():
     plan = plan_calendar_centering(content, tolerance_px=20.0)
     assert plan.fits is True
     assert plan.margins_ok is True
+
+
+def test_pegasus_calendar_reports_currency_label():
+    eur_dets = [
+        *_january_calendar_dets(),
+        _det("AYT — TLL listed with prices EUR .", x=770, y=897, w=270, h=26),
+    ]
+    eur_calendar = PegasusCalendarSnapshot(
+        _snap(eur_dets, jpeg=_CALENDAR_JPG.read_bytes())
+    )
+    assert eur_calendar.currency_label == "EUR"
+    tl_dets = [
+        *_january_calendar_dets(),
+        _det("AYT — TLL listed with prices TL .", x=770, y=897, w=270, h=26),
+    ]
+    tl_calendar = PegasusCalendarSnapshot(
+        _snap(tl_dets, jpeg=_CALENDAR_JPG.read_bytes())
+    )
+    assert tl_calendar.currency_label == "TL"
 
 
 def test_pegasus_calendar_accepts_eur_and_try_price_formats():

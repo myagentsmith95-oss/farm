@@ -33,6 +33,7 @@ PEGASUS_FORBIDDEN_SCREENS: tuple[str, ...] = (
     "Pay Now",
 )
 _WAIT_S = 20.0
+_SEARCH_FORM_ANCHOR = "SEARCH CHEAP"
 @dataclass(frozen=True)
 class PegasusPlace:
     search_text: str
@@ -130,7 +131,7 @@ class PegasusQuoteSource:
 
     def _ensure_search_form(self) -> ScreenSnapshot:
         snapshot = self._session.snapshot()
-        if snapshot.matching_text("SEARCH CHEAP FLIGHTS", mode="contains") is None:
+        if snapshot.matching_text(_SEARCH_FORM_ANCHOR, mode="contains") is None:
             raise PegasusAutomationError(
                 "Pegasus search form is not visible; open the Home tab first"
             )
@@ -140,7 +141,7 @@ class PegasusQuoteSource:
         """Return from results/date/route overlays to the search form in place."""
         session = self._session
         snapshot = session.snapshot()
-        if snapshot.matching_text("SEARCH CHEAP FLIGHTS", mode="contains") is not None:
+        if snapshot.matching_text(_SEARCH_FORM_ANCHOR, mode="contains") is not None:
             return snapshot
         texts = " ".join(snapshot.texts)
         if "Departure Flights" in texts:
@@ -148,13 +149,13 @@ class PegasusQuoteSource:
                 session.tap_text("←", exact=True, timeout_s=_WAIT_S)
             except Exception:
                 session.tap_text("<", exact=True, timeout_s=5.0)
-            return session.wait_for("SEARCH CHEAP FLIGHTS", timeout_s=_WAIT_S)
+            return session.wait_for(_SEARCH_FORM_ANCHOR, timeout_s=_WAIT_S)
         if "Date Selection" in texts or "Select Route" in texts:
             try:
                 session.tap_text("X", exact=True, timeout_s=_WAIT_S, settle_s=0.5)
             except Exception:
                 session.tap_text("×", exact=True, timeout_s=5.0, settle_s=0.5)
-            return session.wait_for("SEARCH CHEAP FLIGHTS", timeout_s=_WAIT_S)
+            return session.wait_for(_SEARCH_FORM_ANCHOR, timeout_s=_WAIT_S)
         raise PegasusAutomationError(
             "Pegasus cannot return to search form from current screen"
         )
@@ -198,7 +199,7 @@ class PegasusQuoteSource:
             timeout_s=_WAIT_S,
             region=(0.0, 0.80, 1.0, 1.0),
         )
-        session.wait_for("SEARCH CHEAP FLIGHTS", timeout_s=_WAIT_S)
+        session.wait_for(_SEARCH_FORM_ANCHOR, timeout_s=_WAIT_S)
 
     def quotes(self, query: LegQuery) -> QuoteBatch:
         days = query.dates.all_dates()
@@ -226,7 +227,7 @@ class PegasusQuoteSource:
         flow.tap_top_exact("One-way")
         flow.select_date(day)
         self._session.tap_text(
-            "SEARCH CHEAP FLIGHTS", exact=True, timeout_s=_WAIT_S
+            _SEARCH_FORM_ANCHOR, timeout_s=_WAIT_S
         )
         snapshot = self._session.wait_for("Departure Flights", timeout_s=_WAIT_S)
         retrieved_at = self._now()

@@ -68,6 +68,10 @@ class FakeSource:
     def __init__(self) -> None:
         self.calls: list[date] = []
         self.returns = 0
+        self.preferences = 0
+
+    def ensure_preferences(self) -> None:
+        self.preferences += 1
 
     def return_to_search_form(self) -> None:
         self.returns += 1
@@ -122,6 +126,7 @@ def test_source_calendar_verify_writes_standalone_verifications(tmp_path, capsys
     assert code == 0
     assert source.calls == [date(2027, 1, 1), date(2027, 1, 2)]
     assert len(prepares) == 1
+    assert source.preferences == 1
     assert source.returns == 1
     assert [type(action) for action in backend.actions] == [Key, Key]
     assert backend.closed and recognition.closed
@@ -189,6 +194,7 @@ def test_source_calendar_verify_records_calendar_no_flight_without_search_run(
     assert code == 0
     assert source.calls == [date(2027, 1, 1), date(2027, 1, 2)]
     assert len(prepares) == 1
+    assert source.preferences == 1
     assert source.returns == 1
     summary = json.loads((tmp_path / "verify.jsonl").read_text().splitlines()[0])
     assert summary["statuses"] == {

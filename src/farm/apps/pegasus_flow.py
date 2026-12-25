@@ -236,7 +236,7 @@ class PegasusFlow:
                 if self._field_matches(last, labels, display_text):
                     return last
             except PegasusAutomationError:
-                if last.matching_text("SEARCH CHEAP FLIGHTS", mode="contains"):
+                if last.matching_text("SEARCH CHEAP", mode="contains"):
                     return last
             time.sleep(0.3)
         raise PegasusAutomationError(
@@ -263,7 +263,7 @@ class PegasusFlow:
         destination_display: str,
     ) -> None:
         snapshot = self._session.snapshot()
-        if snapshot.matching_text("SEARCH CHEAP FLIGHTS", mode="contains") and (
+        if snapshot.matching_text("SEARCH CHEAP", mode="contains") and (
             self._form_route_matches(
                 snapshot, origin_display, destination_display
             )
@@ -341,7 +341,7 @@ class PegasusFlow:
         # applies the route automatically. Do not tap X (that cancels the
         # pending selection); wait for the form, then verify both form fields.
         snapshot = self._session.wait_for(
-            "SEARCH CHEAP FLIGHTS", timeout_s=_WAIT_S
+            "SEARCH CHEAP", timeout_s=_WAIT_S
         )
         if not self._form_route_matches(
             snapshot, origin_display, destination_display
@@ -463,12 +463,17 @@ class PegasusFlow:
         visible_keys = list(calendar.visible_month_keys)
         if not visible_keys:
             self._scroll_calendar("up", distance="small")
-        elif target_key > max(visible_keys):
-            self._scroll_calendar("up", distance="large")
-        elif target_key < min(visible_keys):
-            self._scroll_calendar("down", distance="large")
-        else:
-            self._scroll_calendar("up", distance="small")
+            return
+        target_index = target_key[0] * 12 + target_key[1]
+        nearest = min(
+            visible_keys,
+            key=lambda key: abs(key[0] * 12 + key[1] - target_index),
+        )
+        nearest_index = nearest[0] * 12 + nearest[1]
+        gap = abs(target_index - nearest_index)
+        direction = "up" if target_key > nearest else "down"
+        distance = "large" if gap >= 3 else "small"
+        self._scroll_calendar(direction, distance=distance)
 
     def _center_calendar_month(self, day: date) -> ScreenSnapshot:
         result = center_calendar_viewport(
@@ -481,8 +486,13 @@ class PegasusFlow:
             ),
             tolerance_px=28.0,
             margin_px=10.0,
-            max_attempts=10,
+            max_attempts=14,
         )
+        currency = PegasusCalendarSnapshot(result.snapshot).currency_label
+        if currency is not None and currency not in ("EUR", "€"):
+            raise PegasusAutomationError(
+                f"Pegasus calendar currency is {currency}; expected EUR"
+            )
         return result.snapshot
 
     def _pick_calendar_day(
@@ -511,7 +521,7 @@ class PegasusFlow:
         snapshot, assessment = self._pick_calendar_day(day)
         if assessment.kind is CalendarDayKind.NO_FLIGHT:
             self.tap_top_exact("X")
-            self._session.wait_for("SEARCH CHEAP FLIGHTS", timeout_s=_WAIT_S)
+            self._session.wait_for("SEARCH CHEAP", timeout_s=_WAIT_S)
             raise PegasusNoFlightDate(
                 f"Pegasus calendar shows no flight (no price marker) "
                 f"for {day.isoformat()}"
@@ -550,7 +560,7 @@ class PegasusFlow:
             self._session.tap_text("Confirm Date", exact=True, timeout_s=_WAIT_S)
             try:
                 self._session.wait_for(
-                    "SEARCH CHEAP FLIGHTS",
+                    "SEARCH CHEAP",
                     timeout_s=8.0 if attempt == 0 else _WAIT_S,
                 )
             except ScreenTimeoutError:

@@ -66,7 +66,7 @@ def _prepare_pegasus(session: AppSession) -> None:
     unknown_streak = 0
     for _ in range(18):
         try:
-            snapshot = session.wait_for("SEARCH CHEAP FLIGHTS", timeout_s=0.0)
+            snapshot = session.wait_for("SEARCH CHEAP", timeout_s=0.0)
         except ScreenTimeoutError:
             form_sightings = 0
         else:
@@ -79,7 +79,7 @@ def _prepare_pegasus(session: AppSession) -> None:
                 form_sightings = 0
                 session.tap_text("X", exact=True, timeout_s=5.0)
                 continue
-            det = snapshot.matching_text("SEARCH CHEAP FLIGHTS", mode="contains")
+            det = snapshot.matching_text("SEARCH CHEAP", mode="contains")
             center_y = 0.0
             if det is not None:
                 center_y = det.box[1] + det.box[3] / 2.0
@@ -107,7 +107,7 @@ def _prepare_pegasus(session: AppSession) -> None:
                         pass
                 stable = session.snapshot()
                 stable_texts = " ".join(stable.texts)
-                if not _has(stable_texts, "SEARCH CHEAP FLIGHTS"):
+                if not _has(stable_texts, "SEARCH CHEAP"):
                     form_sightings = 1
                     continue
                 if (

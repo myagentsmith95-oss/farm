@@ -158,6 +158,12 @@ def main(
             status.value: 0 for status in VerificationStatus
         }
         source_return = getattr(source, "return_to_search_form", None)
+        source_preferences = (
+            getattr(source, "ensure_preferences", None)
+            if source_name == "pegasus"
+            else None
+        )
+        preferences_verified = False
         need_prepare = True
         try:
             day = start
@@ -172,6 +178,12 @@ def main(
                     try:
                         if need_prepare:
                             prepare_fn(session)
+                            if (
+                                callable(source_preferences)
+                                and not preferences_verified
+                            ):
+                                source_preferences()
+                                preferences_verified = True
                             need_prepare = False
                         elif callable(source_return):
                             try:

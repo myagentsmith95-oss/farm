@@ -67,6 +67,9 @@ _PRICE_CARD_RE = re.compile(
     r"^(?:[€₺]\s*)?\d[\d\s.,]*\s*(?:eur|try|tl|€|₺)$",
     re.IGNORECASE,
 )
+_CURRENCY_LABEL_RE = re.compile(
+    r"listed with prices\s*([a-z]{2,3}|[€₺])", re.IGNORECASE
+)
 _BOTTOM_CHROME_RE = re.compile(
     r"(?:listed with prices|change currency|confirm date)",
     re.IGNORECASE,
@@ -163,6 +166,17 @@ class PegasusCalendarSnapshot:
     @property
     def visible_month_keys(self) -> tuple[tuple[int, int], ...]:
         return tuple((year, month) for year, month, _, _ in self._headers)
+
+    @property
+    def currency_label(self) -> str | None:
+        """Currency shown in the calendar legend, e.g. EUR/TL, if visible."""
+        for det in self.snapshot.detections:
+            if not det.text:
+                continue
+            match = _CURRENCY_LABEL_RE.search(det.text)
+            if match is not None:
+                return match.group(1).upper()
+        return None
 
     def month_bounds(self, day: date) -> tuple[float, float] | None:
         target_key = (day.year, day.month)
