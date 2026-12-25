@@ -564,6 +564,37 @@ def test_pegasus_calendar_month_viewport_content_from_live_fixture():
     assert plan.margins_ok is True
 
 
+def test_pegasus_calendar_accepts_eur_and_try_price_formats():
+    for price_text in ("46", "5,600", "12,326", "2.636,00", "5,600 TL", "₺5.600"):
+        dets = [
+            _det(price_text, x=1140, y=540, w=60, h=25)
+            if det.text == "46" and det.box[0] == 1140
+            else det
+            for det in _january_calendar_dets()
+        ]
+        calendar = PegasusCalendarSnapshot(
+            _snap(dets, jpeg=_CALENDAR_JPG.read_bytes())
+        )
+        assessment = calendar.assess_day(date(2027, 1, 16))
+        assert assessment is not None
+        assert assessment.price_detection is not None
+        assert assessment.price_detection.text == price_text
+        assert assessment.kind is CalendarDayKind.FLIGHT
+
+
+def test_pegasus_calendar_safe_viewport_accepts_try_price_card():
+    dets = [
+        *_january_calendar_dets(),
+        _det("5,600 TL", x=880, y=244, w=120, h=22),
+    ]
+    calendar = PegasusCalendarSnapshot(
+        _snap(dets, jpeg=_CALENDAR_JPG.read_bytes())
+    )
+    content = calendar.month_viewport_content(date(2027, 1, 1))
+    assert content is not None
+    assert content.viewport.safe_top >= 270.0
+
+
 def test_pegasus_calendar_parses_selection_ring_day_token():
     dets = [
         _det("(13", x=942, y=514, w=34, h=25) if det.text == "13" else det

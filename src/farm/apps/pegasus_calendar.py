@@ -50,7 +50,10 @@ _WEEKDAY_COLUMNS = {
     "fri": 5,
     "sat": 6,
 }
-_PRICE_TEXT_RE = re.compile(r"^\d[\d\s.,]*$")
+_PRICE_TEXT_RE = re.compile(
+    r"^(?:[€₺]\s*)?\d[\d\s.,]*(?:\s*(?:€|₺|eur|try|tl))?$",
+    re.IGNORECASE,
+)
 _DAY_TOKEN_RE = re.compile(r"^[^\d]{0,2}(\d{1,2})[^\d]{0,2}$")
 _BOLD_RATIO_HIGH = 0.22
 _BOLD_RATIO_LOW = 0.15
@@ -60,7 +63,10 @@ _TOP_CHROME_RE = re.compile(
     r"^(?:date selection|return|one-way|departure date|select|de[pр]\s*-)",
     re.IGNORECASE,
 )
-_PRICE_CARD_RE = re.compile(r"^\d[\d.,]*\s*eur$", re.IGNORECASE)
+_PRICE_CARD_RE = re.compile(
+    r"^(?:[€₺]\s*)?\d[\d\s.,]*\s*(?:eur|try|tl|€|₺)$",
+    re.IGNORECASE,
+)
 _BOTTOM_CHROME_RE = re.compile(
     r"(?:listed with prices|change currency|confirm date)",
     re.IGNORECASE,
