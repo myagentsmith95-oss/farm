@@ -19,11 +19,8 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from farm.apps.session import AppSession, ScreenTimeoutError  # noqa: E402
-from farm.apps.wizzair import (  # noqa: E402
-    WIZZ_FORBIDDEN_SCREENS,
-    WizzAirAutomationError,
-    WizzAirQuoteSource,
-)
+from farm.apps.wizzair import WIZZ_FORBIDDEN_SCREENS, WizzAirQuoteSource  # noqa: E402
+from farm.apps.wizzair_errors import WizzAirAutomationError  # noqa: E402
 from farm.registry.seat_config import SeatConfig  # noqa: E402
 from farm.travel.model import LegQuery  # noqa: E402
 from farm.vision.frames import FrameView  # noqa: E402

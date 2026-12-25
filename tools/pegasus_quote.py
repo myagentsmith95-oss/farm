@@ -18,11 +18,8 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from farm.apps.pegasus import (  # noqa: E402
-    PEGASUS_FORBIDDEN_SCREENS,
-    PegasusAutomationError,
-    PegasusQuoteSource,
-)
+from farm.apps.pegasus import PEGASUS_FORBIDDEN_SCREENS, PegasusQuoteSource  # noqa: E402
+from farm.apps.pegasus_errors import PegasusAutomationError  # noqa: E402
 from farm.apps.session import AppSession, ScreenTimeoutError  # noqa: E402
 from farm.registry.seat_config import SeatConfig  # noqa: E402
 from farm.travel.model import LegQuery  # noqa: E402
