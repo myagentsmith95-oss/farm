@@ -484,7 +484,7 @@ class PegasusFlow:
             nudge_missing=lambda snapshot: self._nudge_calendar_to_month(
                 snapshot, day
             ),
-            tolerance_px=28.0,
+            tolerance_px=42.0,
             margin_px=10.0,
             max_attempts=14,
         )
