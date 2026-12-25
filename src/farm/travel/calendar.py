@@ -81,7 +81,7 @@ class CalendarVerification:
     search completed, to the search run, preserving the failure history.
     """
 
-    observation_id: str
+    observation_id: str | None
     source: str
     origin_city: str
     destination_city: str
@@ -93,11 +93,13 @@ class CalendarVerification:
     notes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        observation_id = self.observation_id.strip()
+        observation_id = (
+            self.observation_id.strip() if self.observation_id is not None else None
+        )
         source = self.source.strip()
         origin = self.origin_city.strip().upper()
         destination = self.destination_city.strip().upper()
-        if not observation_id:
+        if observation_id == "":
             raise ValueError("verification observation_id must not be empty")
         if not source:
             raise ValueError("verification source must not be empty")

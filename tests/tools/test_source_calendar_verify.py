@@ -1,0 +1,136 @@
+"""Source-agnostic day-calendar verifier for Pegasus/Wizz-style sources."""
+
+from __future__ import annotations
+
+import json
+from datetime import date, datetime, timezone
+
+import cv2
+import numpy as np
+
+from farm.contracts.actions import Key
+from farm.travel.model import Coverage, QuoteBatch
+from farm.travel.store import TravelStore
+from farm.vision.frames import FrameView
+from farm.vision.recognition import Detection
+from tests.travel.helpers import offer
+from tools import source_calendar_verify
+
+_IMG = np.zeros((20, 20, 3), dtype=np.uint8)
+_OK, _BUF = cv2.imencode(".jpg", _IMG)
+assert _OK
+_NOW = datetime(2027, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+
+def _view() -> FrameView:
+    return FrameView(
+        jpeg=_BUF.tobytes(),
+        width=1920,
+        height=1080,
+        area=(713, 0, 1206, 1079),
+        source="TEST",
+        captured_ns=1,
+    )
+
+
+class FakeBackend:
+    def __init__(self) -> None:
+        self.actions: list[object] = []
+        self.closed = False
+
+    def handshake(self) -> None:
+        pass
+
+    def sync_resolution(self) -> None:
+        pass
+
+    def perform(self, action: object) -> None:
+        self.actions.append(action)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class FakeRecognition:
+    def __init__(self) -> None:
+        self.closed = False
+
+    def resolve(self, target: object, frame: object) -> list[Detection]:
+        return []
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class FakeSource:
+    def __init__(self) -> None:
+        self.calls: list[date] = []
+
+    def quotes(self, query):
+        day = query.dates.start
+        self.calls.append(day)
+        return QuoteBatch(
+            source="pegasus",
+            query=query,
+            offers=(offer(day=day, price_minor=100000),),
+            coverage=Coverage(requested_dates=(day,), searched_dates=(day,)),
+            retrieved_at=_NOW,
+        )
+
+
+def _seat():
+    from tools.seat_ctl import _load_seat
+
+    return _load_seat("seats/rig.yaml", "seat2")
+
+
+def test_source_calendar_verify_writes_standalone_verifications(tmp_path, capsys):
+    backend = FakeBackend()
+    recognition = FakeRecognition()
+    source = FakeSource()
+    db = tmp_path / "travel.db"
+    out_dir = tmp_path / "calendars"
+    code = source_calendar_verify.main(
+        [
+            "--seat", "seat2",
+            "--source", "pegasus",
+            "--origin", "AYT",
+            "--destination", "MOW",
+            "--start", "2027-01-01",
+            "--end", "2027-01-02",
+            "--db", str(db),
+            "--out-dir", str(out_dir),
+            "--log", str(tmp_path / "verify.jsonl"),
+            "--session-log", str(tmp_path / "session.jsonl"),
+        ],
+        fetch=lambda url, seat: _view(),
+        open_backend=lambda seat: backend,
+        recognition_factory=lambda: recognition,
+        source_factory=lambda session: source,
+        prepare=lambda session: None,
+        load_seat=lambda path, sid: _seat(),
+        clock=lambda: _NOW,
+        sleep=lambda s: None,
+    )
+    assert code == 0
+    assert source.calls == [date(2027, 1, 1), date(2027, 1, 2)]
+    assert [type(action) for action in backend.actions] == [Key, Key]
+    assert backend.closed and recognition.closed
+    summary = json.loads((tmp_path / "verify.jsonl").read_text().splitlines()[0])
+    assert summary["ok"] is True
+    assert summary["statuses"] == {
+        "verified": 2,
+        "no_direct_offer": 0,
+        "failed": 0,
+    }
+    with TravelStore(db) as store:
+        verifications = store.load_calendar_verifications(source="pegasus")
+    assert len(verifications) == 2
+    assert all(item.observation_id is None for item in verifications)
+    csv_path = out_dir / "pegasus_AYT_MOW_2027-01-01_2027-01-02.csv"
+    md_path = out_dir / "pegasus_AYT_MOW_2027-01-01_2027-01-02.md"
+    assert csv_path.exists() and md_path.exists()
+    markdown = md_path.read_text(encoding="utf-8")
+    assert "## January 2027" in markdown
+    assert "✓ 1 000 ₽" in markdown
+    assert '"ok": true' in capsys.readouterr().out

@@ -49,7 +49,7 @@ def test_store_creates_schema_indexes_owner_only_file(tmp_path):
         indexes = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
     finally:
         db.close()
-    assert version == SCHEMA_VERSION == 3
+    assert version == SCHEMA_VERSION == 4
     assert {
         "search_runs",
         "offers",
@@ -290,7 +290,7 @@ def test_v2_database_upgrades_to_v3_with_verifications_table(tmp_path):
         assert store.load_calendar_verifications() == []
     db = sqlite3.connect(path)
     try:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 3
+        assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 4
         tables = {
             r[0]
             for r in db.execute(
@@ -368,6 +368,24 @@ def test_calendar_verifications_append_link_and_latest_view(tmp_path):
     ]
     assert latest == [verified]
     assert loaded_offer is not None and loaded_offer.price.amount_minor == 1800000
+
+
+def test_calendar_verification_can_be_standalone_for_gridless_source(tmp_path):
+    with TravelStore(tmp_path / "travel.db") as store:
+        verification = CalendarVerification(
+            observation_id=None,
+            source="pegasus",
+            origin_city="AYT",
+            destination_city="MOW",
+            travel_date=date(2027, 1, 15),
+            status=VerificationStatus.FAILED,
+            verified_at=datetime(2027, 1, 1, 13, 0, tzinfo=timezone.utc),
+            notes=("no price calendar",),
+        )
+        store.save_calendar_verification(verification)
+        loaded = store.load_calendar_verifications(source="pegasus")
+    assert loaded == [verification]
+    assert loaded[0].observation_id is None
 
 
 def test_calendar_verification_rejects_mismatched_links(tmp_path):

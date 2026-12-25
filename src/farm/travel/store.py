@@ -37,7 +37,7 @@ from farm.travel.model import (
 )
 from farm.travel.ranking import offer_signature
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 DEFAULT_DB = Path("var/travel.db")
 
 
@@ -133,7 +133,7 @@ CREATE INDEX IF NOT EXISTS idx_calendar_source_date
     ON calendar_price_observations(source, travel_date);
 CREATE TABLE IF NOT EXISTS calendar_verifications (
     id TEXT PRIMARY KEY,
-    observation_id TEXT NOT NULL REFERENCES calendar_price_observations(id) ON DELETE CASCADE,
+    observation_id TEXT REFERENCES calendar_price_observations(id) ON DELETE CASCADE,
     source TEXT NOT NULL,
     origin_city TEXT NOT NULL,
     destination_city TEXT NOT NULL,
@@ -245,10 +245,42 @@ class TravelStore:
             except OSError:
                 pass
 
+    def _migrate_v3_verifications_to_v4(self) -> None:
+        """Allow standalone verifications for sources without price grids."""
+        self._db.executescript(
+            """
+            CREATE TABLE calendar_verifications_v4 (
+                id TEXT PRIMARY KEY,
+                observation_id TEXT REFERENCES calendar_price_observations(id) ON DELETE CASCADE,
+                source TEXT NOT NULL,
+                origin_city TEXT NOT NULL,
+                destination_city TEXT NOT NULL,
+                travel_date TEXT NOT NULL,
+                status TEXT NOT NULL,
+                verified_at TEXT NOT NULL,
+                search_run_id TEXT REFERENCES search_runs(id) ON DELETE CASCADE,
+                offer_id TEXT REFERENCES offers(id) ON DELETE CASCADE,
+                notes_json TEXT NOT NULL
+            );
+            INSERT INTO calendar_verifications_v4 (
+                id, observation_id, source, origin_city, destination_city,
+                travel_date, status, verified_at, search_run_id, offer_id, notes_json
+            )
+            SELECT id, observation_id, source, origin_city, destination_city,
+                   travel_date, status, verified_at, search_run_id, offer_id, notes_json
+            FROM calendar_verifications;
+            DROP TABLE calendar_verifications;
+            ALTER TABLE calendar_verifications_v4 RENAME TO calendar_verifications;
+            """
+        )
+        self._db.commit()
+
     def _init_schema(self) -> None:
         version = int(self._db.execute("PRAGMA user_version").fetchone()[0])
-        if version not in (0, 1, 2, SCHEMA_VERSION):
+        if version not in (0, 1, 2, 3, SCHEMA_VERSION):
             raise ValueError(f"unsupported travel schema version: {version}")
+        if version == 3:
+            self._migrate_v3_verifications_to_v4()
         self._db.executescript(SCHEMA)
         self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self._db.commit()
@@ -514,18 +546,19 @@ class TravelStore:
 
     def save_calendar_verification(self, verification: CalendarVerification) -> str:
         """Append one verification attempt linked to its observation/offer."""
-        observation = self.get_calendar_observation(verification.observation_id)
-        if observation is None:
-            raise ValueError(
-                f"unknown calendar observation: {verification.observation_id!r}"
-            )
-        if (
-            observation.source != verification.source
-            or observation.origin_city != verification.origin_city
-            or observation.destination_city != verification.destination_city
-            or observation.travel_date != verification.travel_date
-        ):
-            raise ValueError("verification market/date does not match observation")
+        if verification.observation_id is not None:
+            observation = self.get_calendar_observation(verification.observation_id)
+            if observation is None:
+                raise ValueError(
+                    f"unknown calendar observation: {verification.observation_id!r}"
+                )
+            if (
+                observation.source != verification.source
+                or observation.origin_city != verification.origin_city
+                or observation.destination_city != verification.destination_city
+                or observation.travel_date != verification.travel_date
+            ):
+                raise ValueError("verification market/date does not match observation")
         if verification.search_run_id is not None:
             run = self._db.execute(
                 "SELECT id FROM search_runs WHERE id = ?",
@@ -626,7 +659,11 @@ class TravelStore:
     ) -> CalendarVerification:
         notes_doc = json.loads(row["notes_json"]) if row["notes_json"] else []
         return CalendarVerification(
-            observation_id=str(row["observation_id"]),
+            observation_id=(
+                str(row["observation_id"])
+                if row["observation_id"] is not None
+                else None
+            ),
             source=row["source"],
             origin_city=row["origin_city"],
             destination_city=row["destination_city"],

@@ -135,16 +135,17 @@ def export_calendar_files(
     start: date,
     end: date,
     out_dir: Path,
+    source: str = "tutu",
 ) -> tuple[Path, Path]:
     slug = _slug(
-        f"tutu_{origin}_{destination}_{start.isoformat()}_{end.isoformat()}"
+        f"{source}_{origin}_{destination}_{start.isoformat()}_{end.isoformat()}"
     )
     observations = store.load_calendar_observations(
         origin=origin,
         destination=destination,
         date_start=start,
         date_end=end,
-        source="tutu",
+        source=source,
         latest_only=True,
     )
     verifications = store.load_calendar_verifications(
@@ -152,7 +153,7 @@ def export_calendar_files(
         destination=destination,
         date_start=start,
         date_end=end,
-        source="tutu",
+        source=source,
         latest_only=True,
     )
     offers: dict[str, LegOffer] = {}
