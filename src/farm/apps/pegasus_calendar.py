@@ -21,6 +21,7 @@ from enum import StrEnum
 
 import numpy as np
 
+from farm.apps.calendar_viewport import CalendarContent, CalendarViewport
 from farm.apps.geometry import detection_center_y
 from farm.apps.session import ScreenSnapshot
 from farm.vision.recognition import Detection
@@ -50,10 +51,20 @@ _WEEKDAY_COLUMNS = {
     "sat": 6,
 }
 _PRICE_TEXT_RE = re.compile(r"^\d[\d\s.,]*$")
-_BOLD_RATIO_HIGH = 0.18
-_BOLD_RATIO_LOW = 0.10
+_DAY_TOKEN_RE = re.compile(r"^[^\d]{0,2}(\d{1,2})[^\d]{0,2}$")
+_BOLD_RATIO_HIGH = 0.22
+_BOLD_RATIO_LOW = 0.15
 _PRICE_INK_THRESHOLD = 45.0
-_PRICE_INK_MIN_PIXELS = 12
+_PRICE_INK_MIN_RATIO = 0.02
+_TOP_CHROME_RE = re.compile(
+    r"^(?:date selection|return|one-way|departure date|select|de[pр]\s*-)",
+    re.IGNORECASE,
+)
+_PRICE_CARD_RE = re.compile(r"^\d[\d.,]*\s*eur$", re.IGNORECASE)
+_BOTTOM_CHROME_RE = re.compile(
+    r"(?:listed with prices|change currency|confirm date)",
+    re.IGNORECASE,
+)
 
 
 class CalendarDayKind(StrEnum):
@@ -116,6 +127,14 @@ def _is_price_text(text: str) -> bool:
     return _PRICE_TEXT_RE.fullmatch(text.strip()) is not None
 
 
+def _calendar_day_number(text: str) -> int | None:
+    """Extract 1-31 day number, tolerating selection-ring OCR like '(13'."""
+    match = _DAY_TOKEN_RE.fullmatch(text.strip())
+    if match is None:
+        return None
+    return int(match.group(1))
+
+
 def _clip(value: int, low: int, high: int) -> int:
     return max(low, min(high, value))
 
@@ -157,6 +176,88 @@ class PegasusCalendarSnapshot:
             float("inf"),
         )
         return header_y, next_y
+
+    def _safe_viewport(self) -> CalendarViewport:
+        height = self.snapshot.view.height
+        top_bottoms: list[float] = []
+        bottom_tops: list[float] = []
+        for det in self.snapshot.detections:
+            if not det.text:
+                continue
+            text = det.text.strip()
+            if _BOTTOM_CHROME_RE.search(text):
+                bottom_tops.append(float(det.box[1]))
+            elif _TOP_CHROME_RE.match(text) or _PRICE_CARD_RE.fullmatch(text):
+                top_bottoms.append(float(det.box[1]) + float(det.box[3]))
+        safe_top = max(top_bottoms) + 4.0 if top_bottoms else 0.24 * height
+        safe_bottom = min(bottom_tops) - 4.0 if bottom_tops else 0.82 * height
+        if safe_bottom <= safe_top + 40.0:
+            safe_top = 0.24 * height
+            safe_bottom = 0.82 * height
+        return CalendarViewport(safe_top=safe_top, safe_bottom=safe_bottom)
+
+    def month_viewport_content(self, day: date) -> CalendarContent | None:
+        """Estimate full target-month block bounds, even when part is off-screen."""
+        bounds = self.month_bounds(day)
+        if bounds is None:
+            return None
+        target_key = (day.year, day.month)
+        target_item = next(
+            (
+                item
+                for item in self._headers
+                if (item[0], item[1]) == target_key
+            ),
+            None,
+        )
+        if target_item is None:
+            return None
+        header_det = target_item[3]
+        header_center = target_item[2]
+        header_top = float(header_det.box[1])
+        header_y, next_y = bounds
+        column_centers = self._column_centers(header_y, next_y)
+        row_centers = self._row_centers(
+            day, header_y, next_y, column_centers
+        )
+        weeks = month_calendar.Calendar(firstweekday=6).monthdayscalendar(
+            day.year, day.month
+        )
+        row_count = len(weeks)
+        height = self.snapshot.view.height
+        if len(row_centers) >= 2:
+            indices = sorted(row_centers)
+            mean_i = sum(indices) / len(indices)
+            mean_y = sum(row_centers[index] for index in indices) / len(indices)
+            denom = sum((index - mean_i) ** 2 for index in indices)
+            pitch = (
+                sum(
+                    (index - mean_i) * (row_centers[index] - mean_y)
+                    for index in indices
+                )
+                / denom
+                if denom
+                else 0.06 * height
+            )
+            if not (0.035 * height <= pitch <= 0.09 * height):
+                pitch = 0.06 * height
+            origin = mean_y - pitch * mean_i
+        elif len(row_centers) == 1:
+            index, row_y = next(iter(row_centers.items()))
+            pitch = 0.06 * height
+            origin = row_y - pitch * index
+        else:
+            pitch = 0.06 * height
+            origin = header_center + 0.08 * height
+        last_row_center = origin + pitch * (row_count - 1)
+        content_bottom = last_row_center + 0.045 * height
+        if content_bottom <= header_top:
+            content_bottom = header_top + row_count * pitch
+        return CalendarContent(
+            viewport=self._safe_viewport(),
+            content_top=header_top,
+            content_bottom=content_bottom,
+        )
 
     def _column_centers(self, header_y: float, next_y: float) -> list[float]:
         area_x0, crop_w = _crop_geometry(self.snapshot)
@@ -224,7 +325,7 @@ class PegasusCalendarSnapshot:
                     continue
                 expected_x = column_centers[column]
                 for det in text_detections:
-                    if det.text and det.text.strip() != str(value):
+                    if not det.text or _calendar_day_number(det.text) != value:
                         continue
                     cy = detection_center_y(det)
                     if (
@@ -280,7 +381,7 @@ class PegasusCalendarSnapshot:
         row_match_tolerance = 0.017 * height
         candidates = []
         for det in self.snapshot.detections:
-            if not det.text or det.text.strip() != str(day.day):
+            if not det.text or _calendar_day_number(det.text) != day.day:
                 continue
             cy = detection_center_y(det)
             if (
@@ -416,18 +517,17 @@ class PegasusCalendarSnapshot:
             axis=2,
         )
         ink_pixels = int(np.count_nonzero(diff > _PRICE_INK_THRESHOLD))
-        return ink_pixels >= _PRICE_INK_MIN_PIXELS, ink_pixels
+        area = float(crop.shape[0] * crop.shape[1])
+        ratio = ink_pixels / area if area else 0.0
+        return ratio >= _PRICE_INK_MIN_RATIO, ink_pixels
 
     @staticmethod
     def _classify(
         price_detection: Detection | None,
         signals: DayVisualSignals,
     ) -> CalendarDayKind:
-        price_marked = price_detection is not None or signals.price_ink is True
-        if price_marked:
-            if signals.selected or signals.bold is not False:
-                return CalendarDayKind.FLIGHT
-            return CalendarDayKind.AMBIGUOUS
+        if price_detection is not None or signals.price_ink is True:
+            return CalendarDayKind.FLIGHT
         if signals.selected or signals.bold is False:
             return CalendarDayKind.NO_FLIGHT
         return CalendarDayKind.AMBIGUOUS

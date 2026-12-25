@@ -7,6 +7,7 @@ import time
 from dataclasses import replace
 from datetime import date
 
+from farm.apps.calendar_viewport import center_calendar_viewport
 from farm.apps.geometry import detection_center_y, relative_center
 from farm.apps.pegasus_calendar import (
     CalendarDayAssessment,
@@ -454,40 +455,50 @@ class PegasusFlow:
             f"Pegasus calendar day {day.isoformat()} is visually ambiguous"
         )
 
+    def _nudge_calendar_to_month(
+        self, snapshot: ScreenSnapshot, day: date
+    ) -> None:
+        calendar = PegasusCalendarSnapshot(snapshot)
+        target_key = (day.year, day.month)
+        visible_keys = list(calendar.visible_month_keys)
+        if not visible_keys:
+            self._scroll_calendar("up", distance="small")
+        elif target_key > max(visible_keys):
+            self._scroll_calendar("up", distance="large")
+        elif target_key < min(visible_keys):
+            self._scroll_calendar("down", distance="large")
+        else:
+            self._scroll_calendar("up", distance="small")
+
+    def _center_calendar_month(self, day: date) -> ScreenSnapshot:
+        result = center_calendar_viewport(
+            self._session,
+            lambda snapshot: PegasusCalendarSnapshot(
+                snapshot
+            ).month_viewport_content(day),
+            nudge_missing=lambda snapshot: self._nudge_calendar_to_month(
+                snapshot, day
+            ),
+            tolerance_px=28.0,
+            margin_px=10.0,
+            max_attempts=10,
+        )
+        return result.snapshot
+
     def _pick_calendar_day(
         self, day: date
     ) -> tuple[ScreenSnapshot, CalendarDayAssessment]:
-        target_key = (day.year, day.month)
-        for _ in range(24):
-            snapshot = self._session.snapshot()
-            calendar = PegasusCalendarSnapshot(snapshot)
-            bounds = calendar.month_bounds(day)
-            if bounds is not None:
-                header_y, _ = bounds
-                assessment = calendar.assess_day(day)
-                if assessment is not None:
-                    if assessment.kind is CalendarDayKind.AMBIGUOUS:
-                        return self._confirm_ambiguous_calendar_day(
-                            day, assessment
-                        )
-                    return snapshot, assessment
-                if header_y > 0.34 * snapshot.view.height:
-                    self._scroll_calendar("up", distance="small")
-                else:
-                    self._scroll_calendar("down", distance="small")
-            elif not calendar.visible_month_keys:
-                self._scroll_calendar("up", distance="small")
-            else:
-                visible_keys = list(calendar.visible_month_keys)
-                if target_key > max(visible_keys):
-                    self._scroll_calendar("up", distance="large")
-                elif target_key < min(visible_keys):
-                    self._scroll_calendar("down", distance="large")
-                else:
-                    self._scroll_calendar("up", distance="small")
-        raise PegasusAutomationError(
-            f"date {day.isoformat()} is not visible in the Pegasus date picker"
-        )
+        snapshot = self._center_calendar_month(day)
+        calendar = PegasusCalendarSnapshot(snapshot)
+        assessment = calendar.assess_day(day)
+        if assessment is None:
+            raise PegasusAutomationError(
+                f"date {day.isoformat()} is not visible after centering "
+                "the Pegasus calendar month"
+            )
+        if assessment.kind is CalendarDayKind.AMBIGUOUS:
+            return self._confirm_ambiguous_calendar_day(day, assessment)
+        return snapshot, assessment
 
     def select_date(self, day: date) -> None:
         self._session.tap_text(
@@ -510,12 +521,25 @@ class PegasusFlow:
                 f"Pegasus calendar day {day.isoformat()} is not a confirmed "
                 "flight day"
             )
-        self._session.tap_detection(assessment.detection, snapshot)
         date_target = TextTarget(
             rf"\b0?{day.day}\s*[.,]\s*{day.month:02d}\s*[.,]\s*{day.year}\b",
             mode="regex",
         )
-        self._session.wait_for(date_target, timeout_s=_WAIT_S)
+        for tap_attempt in range(2):
+            if tap_attempt > 0:
+                snapshot, assessment = self._pick_calendar_day(day)
+                if assessment.kind is not CalendarDayKind.FLIGHT:
+                    raise PegasusAutomationError(
+                        f"Pegasus calendar day {day.isoformat()} stopped "
+                        "being a confirmed flight day"
+                    )
+            self._session.tap_detection(assessment.detection, snapshot)
+            try:
+                self._session.wait_for(date_target, timeout_s=_WAIT_S)
+                break
+            except ScreenTimeoutError:
+                if tap_attempt == 1:
+                    raise
         settle = getattr(self._session, "wait_settled", None)
         if callable(settle):
             try:

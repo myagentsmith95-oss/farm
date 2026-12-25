@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 import pytest
 
+from farm.apps.calendar_viewport import plan_calendar_centering
 from farm.apps.pegasus import (
     PEGASUS_PLACES,
     PegasusAutomationError,
@@ -301,9 +302,9 @@ class FakePegasusSession:
             _det("Confirm Date", x=898, y=976, w=122, h=22),
         ]
         if self.calendar_header == "February 2027":
-            dets.append(_det("February 2027", x=728, y=540, w=126, h=27))
-            dets.append(_det(str(self.search_day), x=814, y=748, w=32, h=28))
-            dets.append(_det("46", x=812, y=776, w=32, h=24))
+            dets.append(_det("February 2027", x=728, y=410, w=126, h=27))
+            dets.append(_det(str(self.search_day), x=814, y=618, w=32, h=28))
+            dets.append(_det("46", x=812, y=646, w=32, h=24))
         elif self.calendar_header == "January 2027":
             dets.append(_det("January 2027", x=726, y=730, w=118, h=28))
             dets.append(_det("9", x=820, y=811, w=16, h=22))
@@ -549,6 +550,35 @@ def test_pegasus_calendar_visual_signals_classify_live_january_calendar():
     assert no_flight_31.signals.price_ink is False
 
 
+def test_pegasus_calendar_month_viewport_content_from_live_fixture():
+    snapshot = _snap(
+        _january_calendar_dets(), jpeg=_CALENDAR_JPG.read_bytes()
+    )
+    calendar = PegasusCalendarSnapshot(snapshot)
+    content = calendar.month_viewport_content(date(2027, 1, 1))
+    assert content is not None
+    assert content.content_top == pytest.approx(305.0)
+    assert content.content_bottom > 740.0
+    plan = plan_calendar_centering(content, tolerance_px=20.0)
+    assert plan.fits is True
+    assert plan.margins_ok is True
+
+
+def test_pegasus_calendar_parses_selection_ring_day_token():
+    dets = [
+        _det("(13", x=942, y=514, w=34, h=25) if det.text == "13" else det
+        for det in _january_calendar_dets()
+    ]
+    calendar = PegasusCalendarSnapshot(
+        _snap(dets, jpeg=_CALENDAR_JPG.read_bytes())
+    )
+    day_det = calendar.locate_day(date(2027, 1, 13))
+    assert day_det is not None and day_det.text == "(13"
+    assessment = calendar.assess_day(date(2027, 1, 13))
+    assert assessment is not None
+    assert assessment.kind is CalendarDayKind.FLIGHT
+
+
 def test_pegasus_calendar_price_ignores_next_week_day_number():
     dets = [
         _det("24", x=748, y=640, w=32, h=25) if det.text == "24" else det
@@ -593,6 +623,20 @@ def test_pegasus_calendar_bold_without_price_marker_is_ambiguous():
     assert (
         PegasusCalendarSnapshot._classify(None, signals)
         is CalendarDayKind.AMBIGUOUS
+    )
+
+
+def test_pegasus_calendar_price_marker_wins_over_regular_weight():
+    signals = DayVisualSignals(
+        selected=False,
+        bold=False,
+        boldness_ratio=0.0,
+        price_ink=True,
+        price_ink_pixels=120,
+    )
+    assert (
+        PegasusCalendarSnapshot._classify(None, signals)
+        is CalendarDayKind.FLIGHT
     )
 
 
