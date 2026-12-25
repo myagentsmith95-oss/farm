@@ -18,6 +18,11 @@ from farm.apps.pegasus import (
     PegasusUnsupportedQuery,
     parse_pegasus_offers,
 )
+from farm.apps.pegasus_calendar import (
+    CalendarDayKind,
+    DayVisualSignals,
+    PegasusCalendarSnapshot,
+)
 from farm.apps.pegasus_errors import PegasusNoFlightDate
 from farm.apps.pegasus_flow import PegasusFlow
 from farm.apps.session import ScreenSnapshot
@@ -33,9 +38,18 @@ _JPEG = _BUF.tobytes()
 _NOW = datetime(2027, 1, 1, 12, 0, tzinfo=timezone.utc)
 
 
-def _view(area=(713, 0, 1206, 1079), captured_ns=321):
+_CALENDAR_JPG = (
+    Path(__file__).parents[1]
+    / "vision"
+    / "fixtures"
+    / "live"
+    / "pegasus_calendar_jan2027.jpg"
+)
+
+
+def _view(area=(713, 0, 1206, 1079), captured_ns=321, jpeg=None):
     return FrameView(
-        jpeg=_JPEG,
+        jpeg=_JPEG if jpeg is None else jpeg,
         width=1920,
         height=1080,
         area=area,
@@ -50,8 +64,8 @@ def _det(text, *, x=740, y=300, w=60, h=26, score=0.99):
     )
 
 
-def _snap(dets, area=(713, 0, 1206, 1079)):
-    view = _view(area)
+def _snap(dets, area=(713, 0, 1206, 1079), jpeg=None):
+    view = _view(area, jpeg=jpeg)
     return ScreenSnapshot(
         view=view, frame=FrameImage.from_view(view), detections=tuple(dets)
     )
@@ -493,19 +507,46 @@ class JanCalendarSession(FakePegasusSession):
     def _calendar_dets(self):
         return _january_calendar_dets()
 
+    def _snapshot(self):
+        if self.state == "calendar":
+            return _snap(
+                _january_calendar_dets(),
+                jpeg=_CALENDAR_JPG.read_bytes(),
+            )
+        return super()._snapshot()
 
-def test_pegasus_calendar_price_marker_distinguishes_flight_and_no_flight_days():
-    flow = PegasusFlow(FakePegasusSession())
-    snapshot = _snap(_january_calendar_dets())
-    flight = flow._locate_calendar_day(snapshot, date(2027, 1, 16))
-    assert flight is not None and flight.text == "16"
-    assert flow._find_calendar_price(snapshot, flight) is not None
-    no_flight = flow._locate_calendar_day(snapshot, date(2027, 1, 17))
-    assert no_flight is not None and no_flight.text == "17"
-    assert flow._find_calendar_price(snapshot, no_flight) is None
-    no_price_30 = flow._locate_calendar_day(snapshot, date(2027, 1, 31))
-    assert no_price_30 is not None and no_price_30.text == "31"
-    assert flow._find_calendar_price(snapshot, no_price_30) is None
+
+def test_pegasus_calendar_visual_signals_classify_live_january_calendar():
+    snapshot = _snap(
+        _january_calendar_dets(), jpeg=_CALENDAR_JPG.read_bytes()
+    )
+    calendar = PegasusCalendarSnapshot(snapshot)
+
+    flight = calendar.assess_day(date(2027, 1, 13))
+    assert flight is not None
+    assert flight.kind is CalendarDayKind.FLIGHT
+    assert flight.price_detection is not None
+    assert flight.signals.bold is True
+    assert flight.signals.price_ink is True
+
+    selected = calendar.assess_day(date(2027, 1, 16))
+    assert selected is not None
+    assert selected.kind is CalendarDayKind.FLIGHT
+    assert selected.signals.selected is True
+    assert selected.signals.price_ink is True
+
+    no_flight = calendar.assess_day(date(2027, 1, 17))
+    assert no_flight is not None
+    assert no_flight.kind is CalendarDayKind.NO_FLIGHT
+    assert no_flight.price_detection is None
+    assert no_flight.signals.bold is False
+    assert no_flight.signals.price_ink is False
+
+    no_flight_31 = calendar.assess_day(date(2027, 1, 31))
+    assert no_flight_31 is not None
+    assert no_flight_31.kind is CalendarDayKind.NO_FLIGHT
+    assert no_flight_31.signals.bold is False
+    assert no_flight_31.signals.price_ink is False
 
 
 def test_pegasus_calendar_price_ignores_next_week_day_number():
@@ -513,11 +554,46 @@ def test_pegasus_calendar_price_ignores_next_week_day_number():
         _det("24", x=748, y=640, w=32, h=25) if det.text == "24" else det
         for det in _january_calendar_dets()
     ]
-    flow = PegasusFlow(FakePegasusSession())
-    snapshot = _snap(dets)
-    day_det = flow._locate_calendar_day(snapshot, date(2027, 1, 17))
+    calendar = PegasusCalendarSnapshot(
+        _snap(dets, jpeg=_CALENDAR_JPG.read_bytes())
+    )
+    day_det = calendar.locate_day(date(2027, 1, 17))
     assert day_det is not None and day_det.text == "17"
-    assert flow._find_calendar_price(snapshot, day_det) is None
+    assert calendar.find_price(day_det) is None
+    assessment = calendar.assess_day(date(2027, 1, 17))
+    assert assessment is not None
+    assert assessment.kind is CalendarDayKind.NO_FLIGHT
+
+
+def test_pegasus_calendar_bold_date_survives_missed_ocr_price():
+    dets = [
+        det
+        for det in _january_calendar_dets()
+        if not (det.text == "46" and det.box[0] == 946 and det.box[1] == 540)
+    ]
+    calendar = PegasusCalendarSnapshot(
+        _snap(dets, jpeg=_CALENDAR_JPG.read_bytes())
+    )
+    assessment = calendar.assess_day(date(2027, 1, 13))
+    assert assessment is not None
+    assert assessment.signals.bold is True
+    # Image still shows the price ink, so visual confirmation keeps it flight.
+    assert assessment.signals.price_ink is True
+    assert assessment.kind is CalendarDayKind.FLIGHT
+
+
+def test_pegasus_calendar_bold_without_price_marker_is_ambiguous():
+    signals = DayVisualSignals(
+        selected=False,
+        bold=True,
+        boldness_ratio=0.45,
+        price_ink=False,
+        price_ink_pixels=0,
+    )
+    assert (
+        PegasusCalendarSnapshot._classify(None, signals)
+        is CalendarDayKind.AMBIGUOUS
+    )
 
 
 def test_pegasus_select_date_skips_no_flight_day_and_closes_picker():
