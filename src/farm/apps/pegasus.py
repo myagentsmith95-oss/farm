@@ -136,6 +136,29 @@ class PegasusQuoteSource:
             )
         return snapshot
 
+    def return_to_search_form(self) -> ScreenSnapshot:
+        """Return from results/date/route overlays to the search form in place."""
+        session = self._session
+        snapshot = session.snapshot()
+        if snapshot.matching_text("SEARCH CHEAP FLIGHTS", mode="contains") is not None:
+            return snapshot
+        texts = " ".join(snapshot.texts)
+        if "Departure Flights" in texts:
+            try:
+                session.tap_text("←", exact=True, timeout_s=_WAIT_S)
+            except Exception:
+                session.tap_text("<", exact=True, timeout_s=5.0)
+            return session.wait_for("SEARCH CHEAP FLIGHTS", timeout_s=_WAIT_S)
+        if "Date Selection" in texts or "Select Route" in texts:
+            try:
+                session.tap_text("X", exact=True, timeout_s=_WAIT_S, settle_s=0.5)
+            except Exception:
+                session.tap_text("×", exact=True, timeout_s=5.0, settle_s=0.5)
+            return session.wait_for("SEARCH CHEAP FLIGHTS", timeout_s=_WAIT_S)
+        raise PegasusAutomationError(
+            "Pegasus cannot return to search form from current screen"
+        )
+
     def ensure_preferences(self) -> None:
         """Ensure Pegasus app language is English and currency is EUR."""
         session = self._session

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
+import time
 from datetime import date
 
-from farm.apps.geometry import detection_center_y
+from farm.apps.geometry import detection_center_y, relative_center
 from farm.apps.pegasus_errors import PegasusAutomationError
 from farm.apps.session import AppSession, ScreenSnapshot, ScreenTimeoutError
 from farm.vision.recognition import Detection, TextTarget
@@ -26,6 +27,24 @@ _EN_MONTHS: dict[str, int] = {
     "december": 12,
 }
 _MONTH_HEADER_RE = re.compile(r"^([a-z]+)\s+(20\d{2})$", re.IGNORECASE)
+
+
+_HOMOGLYPHS = str.maketrans(
+    {
+        "а": "a",
+        "е": "e",
+        "о": "o",
+        "р": "p",
+        "с": "c",
+        "т": "t",
+        "у": "y",
+        "х": "x",
+    }
+)
+
+
+def _label_key(value: str) -> str:
+    return value.strip().casefold().translate(_HOMOGLYPHS)
 
 
 def _month_key(text: str) -> tuple[int, int] | None:
@@ -59,39 +78,139 @@ class PegasusFlow:
             min(matches, key=detection_center_y), snapshot
         )
 
-    def _route_field_detection(
-        self, snapshot: ScreenSnapshot, y0: float, y1: float
+    _FROM_LABELS = ("from",)
+    _TO_LABELS = ("to", "тo")
+
+    @staticmethod
+    def _label_detection(
+        snapshot: ScreenSnapshot, labels: tuple[str, ...]
     ) -> Detection:
-        height = snapshot.view.height
+        wanted = {_label_key(label) for label in labels}
+        matches = [
+            det
+            for det in snapshot.detections
+            if det.text and _label_key(det.text) in wanted
+        ]
+        if not matches:
+            raise PegasusAutomationError(
+                f"Pegasus route label {labels!r} is not visible"
+            )
+        return min(matches, key=detection_center_y)
+
+    @classmethod
+    def _field_detection(
+        cls, snapshot: ScreenSnapshot, labels: tuple[str, ...]
+    ) -> Detection | None:
+        label = cls._label_detection(snapshot, labels)
+        label_y = detection_center_y(label)
+        label_keys = {
+            _label_key(label_name)
+            for label_name in (*cls._FROM_LABELS, *cls._TO_LABELS)
+        }
+        all_labels = [
+            detection_center_y(det)
+            for det in snapshot.detections
+            if det.text and _label_key(det.text) in label_keys
+        ]
+        next_label_y = min(
+            (y for y in all_labels if y > label_y),
+            default=label_y + 140.0,
+        )
         candidates = [
             det
             for det in snapshot.detections
             if det.text
-            and y0 * height
-            <= detection_center_y(det)
-            <= y1 * height
-            and det.text.strip().casefold() not in ("from", "to")
+            and label_y
+            < detection_center_y(det)
+            < min(
+                next_label_y - 4.0,
+                label_y + 0.07 * snapshot.view.height,
+            )
+            and _label_key(det.text) not in label_keys
         ]
         if not candidates:
-            raise PegasusAutomationError("route field is not visible")
-        return max(candidates, key=lambda det: det.box[2])
+            return None
+        return max(
+            candidates,
+            key=lambda det: (float(det.box[2]), -detection_center_y(det)),
+        )
 
-    def _fill_place(
-        self, search_text: str, display_text: str, *, y0: float, y1: float
-    ) -> None:
-        snapshot = self._session.snapshot()
-        detection = self._route_field_detection(snapshot, y0, y1)
-        box = detection.box
-        # Tap the right edge of the field text so backspace clears the whole
-        # prefilled value, then type the fresh Latin transliteration.
-        fx = float(box[0]) + float(box[2]) - 2.0
-        fy = detection_center_y(detection)
+    def _field_tap_display(
+        self, snapshot: ScreenSnapshot, labels: tuple[str, ...]
+    ) -> tuple[float, float]:
+        """Tap the middle of a route field row, independent of its text length."""
+        label = self._label_detection(snapshot, labels)
+        value = self._field_detection(snapshot, labels)
+        fy = (
+            detection_center_y(value)
+            if value is not None
+            else detection_center_y(label) + 0.035 * snapshot.view.height
+        )
+        area = snapshot.view.area or (
+            0,
+            0,
+            snapshot.view.width - 1,
+            snapshot.view.height - 1,
+        )
+        fx = (float(area[0]) + float(area[2])) / 2.0
         dx, dy = snapshot.view.full_to_display(
             fx, fy, self._session.display_w, self._session.display_h
         )
-        self._session.tap_display(float(dx), float(dy), settle_s=0.3, guard=True)
+        return float(dx), float(dy)
+
+    _EMPTY_FIELD_TEXT = frozenset({"", "make a selection"})
+
+    @staticmethod
+    def _field_value_key(
+        snapshot: ScreenSnapshot, labels: tuple[str, ...]
+    ) -> str:
+        value = PegasusFlow._field_detection(snapshot, labels)
+        if value is None or not value.text:
+            return ""
+        return value.text.strip().casefold()
+
+    def _clear_field(self, labels: tuple[str, ...]) -> ScreenSnapshot:
+        snapshot = self._session.snapshot()
+        before = self._field_value_key(snapshot, labels)
+        for _ in range(2):
+            dx, dy = self._field_tap_display(snapshot, labels)
+            self._session.tap_display(dx, dy, settle_s=0.5, guard=True)
+            self._session.press_key("DEL", count=32, settle_s=0.3, guard=True)
+            snapshot = self._session.snapshot()
+            after = self._field_value_key(snapshot, labels)
+            if (
+                before in self._EMPTY_FIELD_TEXT
+                or after in self._EMPTY_FIELD_TEXT
+                or after != before
+            ):
+                return snapshot
+        raise PegasusAutomationError(
+            f"Pegasus route field was not cleared: {labels!r}"
+        )
+
+    def _clear_route_picker(self) -> None:
+        """Empty destination first, then origin, before filling a new route.
+
+        Changing origin while an old destination is still present makes the
+        Pegasus route picker auto-search that old destination, leaving To
+        disabled behind a "Searching flights..." spinner. Clearing To first
+        keeps the picker inert so both fields can be selected deterministically.
+        """
+        self._clear_field(self._TO_LABELS)
+        self._clear_field(self._FROM_LABELS)
+
+    def _fill_place(
+        self,
+        *,
+        labels: tuple[str, ...],
+        search_text: str,
+        display_text: str,
+    ) -> ScreenSnapshot:
+        snapshot = self._session.snapshot()
+        dx, dy = self._field_tap_display(snapshot, labels)
+        self._session.tap_display(dx, dy, settle_s=0.5, guard=True)
         self._session.press_key("DEL", count=32, settle_s=0.3, guard=True)
-        self._session.type_text(search_text, settle_s=0.3)
+        self._session.type_text(search_text, settle_s=0.4)
         self._session.wait_for("Search Results", timeout_s=_WAIT_S)
         try:
             self._session.tap_target(
@@ -112,6 +231,46 @@ class PegasusFlow:
                     region=(0.0, 0.35, 1.0, 0.85),
                 )
             )
+        settle = getattr(self._session, "wait_settled", None)
+        if callable(settle):
+            try:
+                settle(timeout_s=3.0, poll_s=0.15, stable_reads=3)
+            except ScreenTimeoutError:
+                pass
+        return self._session.snapshot()
+
+    def _wait_field_applied(
+        self,
+        labels: tuple[str, ...],
+        display_text: str,
+        *,
+        timeout_s: float = 10.0,
+    ) -> ScreenSnapshot:
+        deadline = time.monotonic() + timeout_s
+        last: ScreenSnapshot | None = None
+        while time.monotonic() < deadline:
+            last = self._session.snapshot()
+            try:
+                if self._field_matches(last, labels, display_text):
+                    return last
+            except PegasusAutomationError:
+                if last.matching_text("SEARCH CHEAP FLIGHTS", mode="contains"):
+                    return last
+            time.sleep(0.3)
+        raise PegasusAutomationError(
+            f"Pegasus field was not applied: {display_text!r}"
+        )
+
+    @staticmethod
+    def _field_matches(
+        snapshot: ScreenSnapshot, labels: tuple[str, ...], display_text: str
+    ) -> bool:
+        value = PegasusFlow._field_detection(snapshot, labels)
+        if value is None or not value.text:
+            return False
+        wanted = display_text.strip().casefold()
+        found = value.text.strip().casefold()
+        return wanted in found or found in wanted or found.startswith(wanted[:12])
 
     def select_route(
         self,
@@ -122,6 +281,12 @@ class PegasusFlow:
         destination_display: str,
     ) -> None:
         snapshot = self._session.snapshot()
+        if snapshot.matching_text("SEARCH CHEAP FLIGHTS", mode="contains") and (
+            self._form_route_matches(
+                snapshot, origin_display, destination_display
+            )
+        ):
+            return
         excluded = {
             "one-way",
             "return",
@@ -170,12 +335,83 @@ class PegasusFlow:
                 )
             )
         self._session.wait_for("Select Route", timeout_s=_WAIT_S)
-        self._fill_place(origin_search, origin_display, y0=0.12, y1=0.20)
-        self._session.wait_for("Select Route", timeout_s=_WAIT_S)
+        self._clear_route_picker()
         self._fill_place(
-            destination_search, destination_display, y0=0.22, y1=0.28
+            labels=self._FROM_LABELS,
+            search_text=origin_search,
+            display_text=origin_display,
         )
-        self._session.wait_for("SEARCH CHEAP FLIGHTS", timeout_s=_WAIT_S)
+        origin_snapshot = self._wait_field_applied(
+            self._FROM_LABELS, origin_display
+        )
+        if not self._field_matches(
+            origin_snapshot, self._FROM_LABELS, origin_display
+        ):
+            raise PegasusAutomationError(
+                f"Pegasus origin was not applied: {origin_display!r}"
+            )
+        self._fill_place(
+            labels=self._TO_LABELS,
+            search_text=destination_search,
+            display_text=destination_display,
+        )
+        # Selecting the destination normally closes the route picker and
+        # applies the route automatically. Do not tap X (that cancels the
+        # pending selection); wait for the form, then verify both form fields.
+        snapshot = self._session.wait_for(
+            "SEARCH CHEAP FLIGHTS", timeout_s=_WAIT_S
+        )
+        if not self._form_route_matches(
+            snapshot, origin_display, destination_display
+        ):
+            raise PegasusAutomationError(
+                "Pegasus route picker closed without the requested route"
+            )
+
+    @staticmethod
+    def _place_text_matches(text: str, display_text: str) -> bool:
+        found = text.strip().casefold()
+        wanted = display_text.strip().casefold()
+        if not found or not wanted:
+            return False
+        return wanted in found or found in wanted or found.startswith(wanted[:8])
+
+    def _form_route_matches(
+        self,
+        snapshot: ScreenSnapshot,
+        origin_display: str,
+        destination_display: str,
+    ) -> bool:
+        dep_date = next(
+            (
+                det
+                for det in snapshot.detections
+                if det.text and "departure date" in det.text.casefold()
+            ),
+            None,
+        )
+        if dep_date is None:
+            return False
+        dep_y = detection_center_y(dep_date)
+        height = snapshot.view.height
+        origin_ok = False
+        destination_ok = False
+        for det in snapshot.detections:
+            if not det.text:
+                continue
+            cy = detection_center_y(det)
+            if not (dep_y - 0.16 * height <= cy <= dep_y - 0.02 * height):
+                continue
+            rel_x, _ = relative_center(det, snapshot.view.area, snapshot.view)
+            if rel_x < 0.55 and self._place_text_matches(
+                det.text, origin_display
+            ):
+                origin_ok = True
+            if rel_x >= 0.55 and self._place_text_matches(
+                det.text, destination_display
+            ):
+                destination_ok = True
+        return origin_ok and destination_ok
 
     def _scroll_calendar(self, direction: str, *, distance: str) -> None:
         width = self._session.display_w

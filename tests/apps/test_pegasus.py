@@ -213,10 +213,17 @@ def test_live_pegasus_via_saw_fixture_is_connecting_not_direct():
 
 
 class FakePegasusSession:
-    def __init__(self, *, start_state="form", initial_month="February 2027"):
+    def __init__(
+        self,
+        *,
+        start_state="form",
+        initial_month="February 2027",
+        route_from=None,
+        route_to=None,
+    ):
         self.state = start_state
-        self.route_from: str | None = None
-        self.route_to: str | None = None
+        self.route_from: str | None = route_from
+        self.route_to: str | None = route_to
         self.focus_field: str | None = None
         self.typed = ""
         self.selected_day: int | None = None
@@ -225,6 +232,7 @@ class FakePegasusSession:
         self.search_day = 15
         self.actions: list[tuple[str, object]] = []
         self.waits: list[object] = []
+        self.clear_order: list[str] = []
         self.display_w = 1080
         self.display_h = 2220
 
@@ -237,7 +245,9 @@ class FakePegasusSession:
         if self.route_from is None:
             dets.append(_det("From", x=748, y=482, w=56, h=26))
         else:
-            dets.append(_det("Moscow-Vnukovo", x=748, y=480, w=134, h=20))
+            dets.append(_det(self.route_from, x=748, y=480, w=134, h=20))
+            if self.route_to is not None:
+                dets.append(_det(self.route_to, x=946, y=480, w=80, h=20))
         if self.form_date is not None:
             dets.append(_det(self.form_date, x=750, y=605, w=110, h=22))
         return dets
@@ -251,17 +261,19 @@ class FakePegasusSession:
         if self.route_from is None:
             dets.append(_det("Make a Selection", x=734, y=166, w=148, h=22))
         else:
-            dets.append(_det("Moscow-Vnukovo", x=734, y=166, w=154, h=24))
-            if self.route_to is None:
-                dets.append(_det("Make a Selection", x=734, y=252, w=150, h=27))
-            else:
-                dets.append(_det("Antalya", x=734, y=252, w=80, h=24))
+            dets.append(_det(self.route_from, x=734, y=166, w=154, h=24))
+        if self.route_to is None:
+            dets.append(_det("Make a Selection", x=734, y=252, w=150, h=27))
+        else:
+            dets.append(_det(self.route_to, x=734, y=252, w=80, h=24))
         if self.typed:
             dets.append(_det(self.typed, x=730, y=248, w=90, h=28))
             dets.append(_det("Search Results", x=730, y=464, w=148, h=22))
             if self.typed == "Moscow":
                 dets.append(_det("Moscow-Vnukovo", x=730, y=510, w=148, h=22))
-            else:
+            elif self.typed == "Tallinn":
+                dets.append(_det("Tallinn", x=728, y=510, w=80, h=28))
+            elif self.typed == "Antalya":
                 dets.append(_det("Antalya", x=728, y=510, w=70, h=28))
                 dets.append(_det("Türkiye", x=728, y=538, w=66, h=27))
         return dets
@@ -332,15 +344,22 @@ class FakePegasusSession:
             "Moscow-Vnukovo" in query or "From" in query or "To" in query
         ):
             self.state = "route"
-        elif self.state == "route" and query == "Moscow-Vnukovo":
-            self.route_from = "Moscow-Vnukovo"
-            self.typed = ""
-            self.focus_field = None
-        elif self.state == "route" and query == "Antalya":
-            self.route_to = "Antalya"
-            self.typed = ""
-            self.focus_field = None
-            self.state = "form"
+        elif self.state == "route" and query in (
+            "Moscow-Vnukovo",
+            "Antalya",
+            "Tallinn",
+        ):
+            if self.focus_field == "from" or (
+                self.route_from is None and query == "Moscow-Vnukovo"
+            ):
+                self.route_from = str(query)
+                self.typed = ""
+                self.focus_field = None
+            else:
+                self.route_to = str(query)
+                self.typed = ""
+                self.focus_field = None
+                self.state = "form"
 
     def tap_text(self, query, **kwargs):
         self.actions.append(("tap_text", query))
@@ -353,6 +372,10 @@ class FakePegasusSession:
             day = self.selected_day or self.search_day
             self.form_date = f"{day:02d}.02.2027"
             self.state = "form"
+        elif self.state == "calendar" and query in ("X", "×"):
+            self.state = "form"
+        elif self.state == "results" and query in ("←", "<"):
+            self.state = "form"
         elif self.state == "form" and query == "SEARCH CHEAP FLIGHTS":
             self.state = "results"
 
@@ -362,11 +385,20 @@ class FakePegasusSession:
 
     def tap_display(self, dx, dy, **kwargs):
         self.actions.append(("tap_display", (round(dx), round(dy))))
+        if self.state == "route":
+            self.focus_field = "to" if dy >= 480 else "from"
 
     def press_key(self, code, count=1, **kwargs):
-        self.actions.append(
-            ("press_key", getattr(code, "value", str(code)), count)
-        )
+        name = getattr(code, "value", str(code))
+        self.actions.append(("press_key", name, count))
+        if self.state == "route" and name == "DEL":
+            if self.focus_field == "to":
+                self.clear_order.append("to")
+                self.route_to = None
+            elif self.focus_field == "from":
+                self.clear_order.append("from")
+                self.route_from = None
+            self.typed = ""
 
     def tap_detection(self, detection, snapshot=None, **kwargs):
         self.actions.append(("tap_detection", detection.text))
@@ -423,6 +455,72 @@ def test_pegasus_source_flows_guest_search_through_quote_source():
     assert ("type_text", "Antalya") in session.actions
     assert ("tap_detection", "15") in session.actions
     assert ("tap_detection", "One-way") in session.actions
+
+
+def test_pegasus_route_change_clears_destination_before_origin():
+    session = FakePegasusSession(
+        route_from="Moscow-Vnukovo", route_to="Antalya"
+    )
+    source = PegasusQuoteSource(
+        session, clock=lambda: _NOW, manage_preferences=False
+    )
+    query = LegQuery(
+        "AYT",
+        "TLL",
+        DateRange(date(2027, 2, 15), date(2027, 2, 15)),
+        direct_only=True,
+    )
+    batch = source.quotes(query)
+    assert batch.source == "pegasus"
+    assert session.state == "results"
+    assert session.clear_order[:2] == ["to", "from"]
+    assert ("type_text", "Antalya") in session.actions
+    assert ("type_text", "Tallinn") in session.actions
+    assert session.actions.index(("type_text", "Antalya")) < session.actions.index(
+        ("type_text", "Tallinn")
+    )
+
+
+def test_pegasus_route_skips_picker_when_form_already_matches():
+    session = FakePegasusSession(
+        route_from="Antalya", route_to="Tallinn"
+    )
+    source = PegasusQuoteSource(
+        session, clock=lambda: _NOW, manage_preferences=False
+    )
+    query = LegQuery(
+        "AYT",
+        "TLL",
+        DateRange(date(2027, 2, 15), date(2027, 2, 15)),
+        direct_only=True,
+    )
+    batch = source.quotes(query)
+    assert batch.source == "pegasus"
+    assert session.state == "results"
+    assert session.clear_order == []
+    assert not any(action[0] == "type_text" for action in session.actions)
+    assert not any(
+        action == ("tap_target", "Antalya") for action in session.actions
+    )
+
+
+def test_pegasus_return_to_search_form_from_results_and_date_picker():
+    source = PegasusQuoteSource(
+        FakePegasusSession(start_state="results"),
+        clock=lambda: _NOW,
+        manage_preferences=False,
+    )
+    snapshot = source.return_to_search_form()
+    assert snapshot.matching_text("SEARCH CHEAP FLIGHTS", mode="contains")
+    assert source._session.state == "form"
+    source = PegasusQuoteSource(
+        FakePegasusSession(start_state="calendar"),
+        clock=lambda: _NOW,
+        manage_preferences=False,
+    )
+    snapshot = source.return_to_search_form()
+    assert snapshot.matching_text("SEARCH CHEAP FLIGHTS", mode="contains")
+    assert source._session.state == "form"
 
 
 def test_pegasus_source_scrolls_calendar_to_target_month():

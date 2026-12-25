@@ -156,6 +156,8 @@ def main(
         attempt_counts: dict[str, int] = {
             status.value: 0 for status in VerificationStatus
         }
+        source_return = getattr(source, "return_to_search_form", None)
+        need_prepare = True
         try:
             day = start
             while day <= end:
@@ -167,7 +169,16 @@ def main(
                 )
                 for _ in range(1 + args.retries):
                     try:
-                        prepare_fn(session)
+                        if need_prepare:
+                            prepare_fn(session)
+                            need_prepare = False
+                        elif callable(source_return):
+                            try:
+                                source_return()
+                            except Exception:  # noqa: BLE001
+                                prepare_fn(session)
+                        else:
+                            prepare_fn(session)
                         batch = source.quotes(query)
                         saved = store.save_batch_with_offer_ids(batch)
                         selected = select_direct_offer(batch)
@@ -205,6 +216,7 @@ def main(
                         attempt_counts[verification.status.value] += 1
                         break
                     except Exception as exc:  # noqa: BLE001 - failed attempts are data
+                        need_prepare = True
                         failed = CalendarVerification(
                             observation_id=None,
                             source=source_name,

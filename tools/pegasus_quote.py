@@ -99,6 +99,24 @@ def _prepare_pegasus(session: AppSession) -> None:
                 continue
             form_sightings += 1
             if form_sightings >= 2:
+                settle = getattr(session, "wait_settled", None)
+                if callable(settle):
+                    try:
+                        settle(timeout_s=2.0, poll_s=0.15, stable_reads=3)
+                    except ScreenTimeoutError:
+                        pass
+                stable = session.snapshot()
+                stable_texts = " ".join(stable.texts)
+                if not _has(stable_texts, "SEARCH CHEAP FLIGHTS"):
+                    form_sightings = 1
+                    continue
+                if (
+                    _has(stable_texts, "Departure Flights")
+                    or _has(stable_texts, "Date Selection")
+                    or _has(stable_texts, "Select Route")
+                ):
+                    form_sightings = 0
+                    continue
                 return
             continue
         snapshot = session.snapshot()
@@ -151,7 +169,9 @@ def _prepare_pegasus(session: AppSession) -> None:
             )
             continue
         unknown_streak += 1
-        if unknown_streak >= 3:
+        # A cold app resume can stay on its splash/loading screen for several
+        # OCR snapshots before Home or Results appears; do not abort at 3.
+        if unknown_streak >= 8:
             raise PegasusAutomationError(
                 "Pegasus search form is not visible; open the Home tab first"
             )

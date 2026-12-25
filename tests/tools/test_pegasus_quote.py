@@ -160,6 +160,34 @@ def test_prepare_pegasus_launches_label_and_recovers_from_results():
     assert "park_home" in session.actions
 
 
+class SlowLaunchSession(RecoverySession):
+    """App shows an unlabeled splash for four OCR snapshots, then the form."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.loading_snapshots = 0
+
+    def tap_text(self, query: str, **kwargs: object) -> None:
+        super().tap_text(query, **kwargs)
+        if query == "Pegasus":
+            self.state = "loading"
+
+    def snapshot(self) -> ScreenSnapshot:
+        if self.state == "loading":
+            self.loading_snapshots += 1
+            if self.loading_snapshots < 4:
+                return _snap(("PEGASUS",))
+            self.state = "form"
+        return super().snapshot()
+
+
+def test_prepare_pegasus_tolerates_slow_splash_before_form():
+    session = SlowLaunchSession()
+    pegasus_quote._prepare_pegasus(session)  # type: ignore[arg-type]
+    assert session.state == "form"
+    assert session.loading_snapshots == 4
+
+
 def test_pegasus_quote_tool_runs_already_open_and_parks_home(tmp_path, capsys):
     backend = FakeBackend()
     recognition = FakeRecognition()

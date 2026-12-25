@@ -65,6 +65,10 @@ class FakeRecognition:
 class FakeSource:
     def __init__(self) -> None:
         self.calls: list[date] = []
+        self.returns = 0
+
+    def return_to_search_form(self) -> None:
+        self.returns += 1
 
     def quotes(self, query):
         day = query.dates.start
@@ -88,6 +92,7 @@ def test_source_calendar_verify_writes_standalone_verifications(tmp_path, capsys
     backend = FakeBackend()
     recognition = FakeRecognition()
     source = FakeSource()
+    prepares: list[None] = []
     db = tmp_path / "travel.db"
     out_dir = tmp_path / "calendars"
     code = source_calendar_verify.main(
@@ -107,13 +112,15 @@ def test_source_calendar_verify_writes_standalone_verifications(tmp_path, capsys
         open_backend=lambda seat: backend,
         recognition_factory=lambda: recognition,
         source_factory=lambda session: source,
-        prepare=lambda session: None,
+        prepare=lambda session: prepares.append(None),
         load_seat=lambda path, sid: _seat(),
         clock=lambda: _NOW,
         sleep=lambda s: None,
     )
     assert code == 0
     assert source.calls == [date(2027, 1, 1), date(2027, 1, 2)]
+    assert len(prepares) == 1
+    assert source.returns == 1
     assert [type(action) for action in backend.actions] == [Key, Key]
     assert backend.closed and recognition.closed
     summary = json.loads((tmp_path / "verify.jsonl").read_text().splitlines()[0])
