@@ -70,6 +70,15 @@ def _prepare_pegasus(session: AppSession) -> None:
         except ScreenTimeoutError:
             form_sightings = 0
         else:
+            texts = " ".join(snapshot.texts)
+            if _has(texts, "Departure Flights"):
+                form_sightings = 0
+                session.tap_text("←", exact=True, timeout_s=5.0)
+                continue
+            if _has(texts, "Date Selection") or _has(texts, "Select Route"):
+                form_sightings = 0
+                session.tap_text("X", exact=True, timeout_s=5.0)
+                continue
             det = snapshot.matching_text("SEARCH CHEAP FLIGHTS", mode="contains")
             center_y = 0.0
             if det is not None:

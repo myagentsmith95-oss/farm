@@ -41,6 +41,7 @@ RUSSIAN_MONTHS: dict[int, str] = {
     12: "Декабрь",
 }
 _MONTH_NAMES_LOWER = tuple(name.casefold() for name in RUSSIAN_MONTHS.values())
+_MONTH_BY_NAME = {name.casefold(): number for number, name in RUSSIAN_MONTHS.items()}
 class TutuError(RuntimeError):
     """Base error for the Tutu adapter."""
 
@@ -278,6 +279,32 @@ class TutuQuoteSource:
             "Найти", timeout_s=_WAIT_S, settle_first=True
         )
 
+    def _scroll_date_picker(
+        self, direction: str, *, guard_snapshot: ScreenSnapshot
+    ) -> None:
+        width = self._session.display_w
+        height = self._session.display_h
+        x = float(width // 2)
+        if direction == "up":
+            start_y = height * 1500 / 2220
+            end_y = height * 1000 / 2220
+        else:
+            start_y = height * 1000 / 2220
+            end_y = height * 1500 / 2220
+        self._session.swipe_display(
+            x,
+            float(start_y),
+            x,
+            float(end_y),
+            duration_ms=600,
+            settle_s=0.0,
+            guard_snapshot=guard_snapshot,
+        )
+        try:
+            self._session.wait_settled(timeout_s=4.0, poll_s=0.15, stable_reads=3)
+        except ScreenTimeoutError:
+            pass
+
     def _select_date(
         self, day: date, *, snapshot: ScreenSnapshot
     ) -> ScreenSnapshot:
@@ -288,28 +315,67 @@ class TutuQuoteSource:
             "Даты поездки", timeout_s=_WAIT_S, settle_first=True
         )
         month_title = f"{RUSSIAN_MONTHS[day.month]} {day.year}"
-        headers = []
-        for det in snapshot.detections:
-            text = (det.text or "").strip().casefold()
-            if any(name in text for name in _MONTH_NAMES_LOWER) and re.search(r"\b20\d{2}\b", text):
-                headers.append((detection_center_y(det), text, det))
-        headers.sort(key=lambda item: item[0])
-        target_header = next(
-            (item for item in headers if month_title.casefold() in item[1]), None
-        )
-        if target_header is None:
-            raise TutuAutomationError(f"month {month_title!r} is not visible in date picker")
-        header_y = target_header[0]
-        next_y = next((item[0] for item in headers if item[0] > header_y), 1e9)
+        target_key = (day.year, day.month)
         day_det: Detection | None = None
-        for det in snapshot.detections:
-            if (det.text or "").strip() != str(day.day):
+        for _ in range(24):
+            headers: list[tuple[float, str, Detection]] = []
+            for det in snapshot.detections:
+                text = (det.text or "").strip().casefold()
+                if any(name in text for name in _MONTH_NAMES_LOWER) and re.search(
+                    r"\b20\d{2}\b", text
+                ):
+                    headers.append((detection_center_y(det), text, det))
+            headers.sort(key=lambda item: item[0])
+            target_header = next(
+                (item for item in headers if month_title.casefold() in item[1]),
+                None,
+            )
+            if target_header is not None:
+                header_y = target_header[0]
+                next_y = next(
+                    (item[0] for item in headers if item[0] > header_y),
+                    1e9,
+                )
+                for det in snapshot.detections:
+                    if (det.text or "").strip() != str(day.day):
+                        continue
+                    cy = detection_center_y(det)
+                    if header_y < cy < next_y:
+                        day_det = det
+                        break
+                if day_det is not None:
+                    break
+                # Header visible but its grid rows may still be below the
+                # fold; nudge upward and read the grid again.
+                self._scroll_date_picker("up", guard_snapshot=snapshot)
+                snapshot = self._session.wait_for(
+                    "Даты поездки", timeout_s=_WAIT_S, settle_first=True
+                )
                 continue
-            cy = detection_center_y(det)
-            if header_y < cy < next_y:
-                day_det = det
-                break
-        if day_det is None:
+            visible: list[tuple[int, int]] = []
+            for _, text, _det in headers:
+                year_match = re.search(r"\b(20\d{2})\b", text)
+                month = next(
+                    (
+                        number
+                        for name, number in _MONTH_BY_NAME.items()
+                        if name in text
+                    ),
+                    None,
+                )
+                if year_match is not None and month is not None:
+                    visible.append((int(year_match.group(1)), month))
+            if visible and target_key > max(visible):
+                direction = "up"
+            elif visible and target_key < min(visible):
+                direction = "down"
+            else:
+                direction = "up"
+            self._scroll_date_picker(direction, guard_snapshot=snapshot)
+            snapshot = self._session.wait_for(
+                "Даты поездки", timeout_s=_WAIT_S, settle_first=True
+            )
+        else:
             raise TutuAutomationError(
                 f"day {day.day} is not visible in {month_title!r}"
             )

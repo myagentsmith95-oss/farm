@@ -170,7 +170,7 @@ class WizzFlow:
 
     def _pick_calendar_day(self, day: date) -> None:
         target_key = (day.year, day.month)
-        for _ in range(20):
+        for _ in range(30):
             snapshot = self._session.snapshot()
             detections = [det for det in snapshot.detections if det.text]
             headers: list[tuple[int, int, float]] = []

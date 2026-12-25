@@ -456,7 +456,7 @@ class TutuCalendarSource:
         collected: dict[date, CalendarPriceObservation] = {}
 
         # Phase 1: bring the start month into view without overshooting it.
-        for _ in range(12):
+        for _ in range(24):
             snapshot = self._session.snapshot()
             visible = visible_tutu_months(snapshot)
             if not visible:
@@ -473,7 +473,7 @@ class TutuCalendarSource:
         # Phase 2: sweep forward through the requested range, collecting every
         # visible month grid without alternating direction.
         stalled = 0
-        for _ in range(18):
+        for _ in range(36):
             snapshot = self._session.snapshot()
             observed_at = self._now()
             parsed = parse_tutu_calendar(

@@ -93,13 +93,25 @@ class PegasusFlow:
         self._session.press_key("DEL", count=32, settle_s=0.3, guard=True)
         self._session.type_text(search_text, settle_s=0.3)
         self._session.wait_for("Search Results", timeout_s=_WAIT_S)
-        self._session.tap_target(
-            TextTarget(
-                display_text,
-                mode="exact",
-                region=(0.0, 0.35, 1.0, 0.85),
+        try:
+            self._session.tap_target(
+                TextTarget(
+                    display_text,
+                    mode="exact",
+                    region=(0.0, 0.35, 1.0, 0.85),
+                )
             )
-        )
+        except ScreenTimeoutError:
+            # Long airport labels are often OCR-truncated (for example
+            # "Istanbul Sabiha Gok..."); fall back to a contained label in
+            # the results region, never the search input above it.
+            self._session.tap_target(
+                TextTarget(
+                    display_text,
+                    mode="contains",
+                    region=(0.0, 0.35, 1.0, 0.85),
+                )
+            )
 
     def select_route(
         self,
@@ -186,7 +198,7 @@ class PegasusFlow:
 
     def _pick_calendar_day(self, day: date) -> None:
         target_key = (day.year, day.month)
-        for _ in range(10):
+        for _ in range(24):
             snapshot = self._session.snapshot()
             headers: list[tuple[int, int, float, Detection]] = []
             for det in snapshot.detections:
