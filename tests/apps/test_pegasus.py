@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import date, datetime, time, timezone
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -166,6 +168,48 @@ def test_parse_pegasus_offers_detects_via_airport_and_layover_as_connecting():
     assert offers[0].stops == 1
     assert offers[0].price.amount_minor == 56300
     assert offers[0].price.currency == "EUR"
+
+
+def test_live_pegasus_via_saw_fixture_is_connecting_not_direct():
+    fixture = (
+        Path(__file__).parents[1]
+        / "vision"
+        / "fixtures"
+        / "live"
+        / "pegasus_evn_hel_via_saw.json"
+    )
+    raw = json.loads(fixture.read_text(encoding="utf-8"))
+    detections = tuple(
+        Detection(
+            box=tuple(float(value) for value in item["box"]),
+            score=float(item["score"]),
+            text=item["text"],
+            label=item["text"],
+            engine=item["engine"],
+        )
+        for item in raw
+    )
+    view = _view()
+    snapshot = ScreenSnapshot(
+        view=view,
+        frame=FrameImage.from_view(view),
+        detections=detections,
+    )
+    offers = parse_pegasus_offers(
+        snapshot,
+        query=LegQuery(
+            "EVN",
+            "HEL",
+            DateRange(date(2027, 1, 15), date(2027, 1, 15)),
+            direct_only=True,
+        ),
+        origin_airport=PEGASUS_PLACES["EVN"].fallback_airport,
+        destination_airport=PEGASUS_PLACES["HEL"].fallback_airport,
+        retrieved_at=_NOW,
+    )
+    assert offers
+    assert all(offer.stops == 1 for offer in offers)
+    assert {offer.price.amount_minor for offer in offers} == {56300}
 
 
 class FakePegasusSession:
