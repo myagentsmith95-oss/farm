@@ -13,9 +13,17 @@ import os
 import sqlite3
 import uuid
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
+from farm.travel.calendar import (
+    CalendarPriceObservation,
+    CalendarVerification,
+    ObservationStatus,
+    ScanRun,
+    VerificationStatus,
+)
 from farm.travel.model import (
     Airport,
     BaggageRule,
@@ -29,8 +37,20 @@ from farm.travel.model import (
 )
 from farm.travel.ranking import offer_signature
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 DEFAULT_DB = Path("var/travel.db")
+
+
+@dataclass(frozen=True)
+class SavedBatch:
+    run_id: str
+    offer_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class StoredCalendarObservation:
+    id: str
+    observation: CalendarPriceObservation
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS search_runs (
@@ -81,6 +101,53 @@ CREATE INDEX IF NOT EXISTS idx_offers_source_date
     ON offers(source, depart_date);
 CREATE INDEX IF NOT EXISTS idx_offers_signature
     ON offers(signature_hash);
+CREATE TABLE IF NOT EXISTS calendar_scan_runs (
+    id TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    origin_city TEXT NOT NULL,
+    destination_city TEXT NOT NULL,
+    date_start TEXT NOT NULL,
+    date_end TEXT NOT NULL,
+    seat TEXT NOT NULL,
+    retrieved_at TEXT NOT NULL,
+    notes_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS calendar_price_observations (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES calendar_scan_runs(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    origin_city TEXT NOT NULL,
+    destination_city TEXT NOT NULL,
+    travel_date TEXT NOT NULL,
+    status TEXT NOT NULL,
+    price_minor INTEGER,
+    currency TEXT,
+    observed_at TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    evidence_ref TEXT,
+    notes_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_calendar_route_date
+    ON calendar_price_observations(origin_city, destination_city, travel_date);
+CREATE INDEX IF NOT EXISTS idx_calendar_source_date
+    ON calendar_price_observations(source, travel_date);
+CREATE TABLE IF NOT EXISTS calendar_verifications (
+    id TEXT PRIMARY KEY,
+    observation_id TEXT NOT NULL REFERENCES calendar_price_observations(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    origin_city TEXT NOT NULL,
+    destination_city TEXT NOT NULL,
+    travel_date TEXT NOT NULL,
+    status TEXT NOT NULL,
+    verified_at TEXT NOT NULL,
+    search_run_id TEXT REFERENCES search_runs(id) ON DELETE CASCADE,
+    offer_id TEXT REFERENCES offers(id) ON DELETE CASCADE,
+    notes_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_calendar_verifications_route_date
+    ON calendar_verifications(origin_city, destination_city, travel_date, verified_at);
+CREATE INDEX IF NOT EXISTS idx_calendar_verifications_observation
+    ON calendar_verifications(observation_id, verified_at);
 """
 
 
@@ -180,7 +247,7 @@ class TravelStore:
 
     def _init_schema(self) -> None:
         version = int(self._db.execute("PRAGMA user_version").fetchone()[0])
-        if version not in (0, SCHEMA_VERSION):
+        if version not in (0, 1, 2, SCHEMA_VERSION):
             raise ValueError(f"unsupported travel schema version: {version}")
         self._db.executescript(SCHEMA)
         self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -197,7 +264,12 @@ class TravelStore:
 
     def save_batch(self, batch: QuoteBatch) -> str:
         """Persist one quote batch and return its run id."""
+        return self.save_batch_with_offer_ids(batch).run_id
+
+    def save_batch_with_offer_ids(self, batch: QuoteBatch) -> SavedBatch:
+        """Persist one quote batch and return run/offer ids in input order."""
         run_id = uuid.uuid4().hex
+        offer_ids: list[str] = []
         query_json = json.dumps(_query_to_dict(batch.query), separators=(",", ":"))
         coverage_json = json.dumps(_coverage_to_dict(batch.coverage), separators=(",", ":"))
         with self._db:
@@ -214,6 +286,8 @@ class TravelStore:
                 ),
             )
             for offer in batch.offers:
+                offer_id = uuid.uuid4().hex
+                offer_ids.append(offer_id)
                 retrieved_at = (
                     offer.retrieved_at.isoformat() if offer.retrieved_at else None
                 )
@@ -241,7 +315,7 @@ class TravelStore:
                     )
                     """,
                     (
-                        uuid.uuid4().hex,
+                        offer_id,
                         run_id,
                         offer.source,
                         offer.origin.code,
@@ -273,7 +347,323 @@ class TravelStore:
                         offer_signature(offer),
                     ),
                 )
+        return SavedBatch(run_id, tuple(offer_ids))
+
+    def save_calendar_scan(self, run: ScanRun) -> str:
+        """Persist one calendar scan run and its observations append-only."""
+        run_id = uuid.uuid4().hex
+        with self._db:
+            self._db.execute(
+                "INSERT INTO calendar_scan_runs (id, source, origin_city,"
+                " destination_city, date_start, date_end, seat, retrieved_at,"
+                " notes_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    run_id,
+                    run.source,
+                    run.origin_city,
+                    run.destination_city,
+                    run.date_start.isoformat(),
+                    run.date_end.isoformat(),
+                    run.seat,
+                    run.retrieved_at.isoformat(),
+                    json.dumps(list(run.notes), ensure_ascii=False, separators=(",", ":")),
+                ),
+            )
+            for observation in run.observations:
+                price_minor = (
+                    observation.price.amount_minor
+                    if observation.price is not None
+                    else None
+                )
+                currency = (
+                    observation.price.currency
+                    if observation.price is not None
+                    else None
+                )
+                self._db.execute(
+                    """
+                    INSERT INTO calendar_price_observations (
+                        id, run_id, source, origin_city, destination_city,
+                        travel_date, status, price_minor, currency, observed_at,
+                        confidence, evidence_ref, notes_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        uuid.uuid4().hex,
+                        run_id,
+                        observation.source,
+                        observation.origin_city,
+                        observation.destination_city,
+                        observation.travel_date.isoformat(),
+                        observation.status.value,
+                        price_minor,
+                        currency,
+                        observation.observed_at.isoformat(),
+                        observation.confidence,
+                        observation.evidence_ref,
+                        json.dumps(
+                            list(observation.notes),
+                            ensure_ascii=False,
+                            separators=(",", ":"),
+                        ),
+                    ),
+                )
         return run_id
+
+    def load_calendar_observations(
+        self,
+        *,
+        origin: str | None = None,
+        destination: str | None = None,
+        date_start: date | None = None,
+        date_end: date | None = None,
+        source: str | None = None,
+        latest_only: bool = False,
+    ) -> list[CalendarPriceObservation]:
+        query = "SELECT * FROM calendar_price_observations WHERE 1=1"
+        args: list[object] = []
+        if origin is not None:
+            query += " AND origin_city = ?"
+            args.append(origin.strip().upper())
+        if destination is not None:
+            query += " AND destination_city = ?"
+            args.append(destination.strip().upper())
+        if date_start is not None:
+            query += " AND travel_date >= ?"
+            args.append(date_start.isoformat())
+        if date_end is not None:
+            query += " AND travel_date <= ?"
+            args.append(date_end.isoformat())
+        if source is not None:
+            query += " AND source = ?"
+            args.append(source)
+        query += " ORDER BY travel_date, observed_at, id"
+        rows = self._db.execute(query, args).fetchall()
+        observations = [self._row_to_calendar_observation(row) for row in rows]
+        if not latest_only:
+            return observations
+        latest: dict[
+            tuple[str, str, str, date], CalendarPriceObservation
+        ] = {}
+        for observation in observations:
+            key = (
+                observation.source,
+                observation.origin_city,
+                observation.destination_city,
+                observation.travel_date,
+            )
+            current = latest.get(key)
+            if current is None or observation.observed_at >= current.observed_at:
+                latest[key] = observation
+        return [latest[key] for key in sorted(latest)]
+
+    def load_calendar_observation_refs(
+        self,
+        *,
+        origin: str | None = None,
+        destination: str | None = None,
+        date_start: date | None = None,
+        date_end: date | None = None,
+        source: str | None = None,
+        latest_only: bool = True,
+    ) -> list[StoredCalendarObservation]:
+        """Load calendar observations together with their row ids."""
+        query = "SELECT * FROM calendar_price_observations WHERE 1=1"
+        args: list[object] = []
+        if origin is not None:
+            query += " AND origin_city = ?"
+            args.append(origin.strip().upper())
+        if destination is not None:
+            query += " AND destination_city = ?"
+            args.append(destination.strip().upper())
+        if date_start is not None:
+            query += " AND travel_date >= ?"
+            args.append(date_start.isoformat())
+        if date_end is not None:
+            query += " AND travel_date <= ?"
+            args.append(date_end.isoformat())
+        if source is not None:
+            query += " AND source = ?"
+            args.append(source)
+        query += " ORDER BY travel_date, observed_at, id"
+        rows = self._db.execute(query, args).fetchall()
+        refs = [
+            StoredCalendarObservation(
+                id=str(row["id"]),
+                observation=self._row_to_calendar_observation(row),
+            )
+            for row in rows
+        ]
+        if not latest_only:
+            return refs
+        latest: dict[tuple[str, str, str, date], StoredCalendarObservation] = {}
+        for ref in refs:
+            obs = ref.observation
+            key = (obs.source, obs.origin_city, obs.destination_city, obs.travel_date)
+            current = latest.get(key)
+            if current is None or obs.observed_at >= current.observation.observed_at:
+                latest[key] = ref
+        return [latest[key] for key in sorted(latest)]
+
+    def get_calendar_observation(self, observation_id: str) -> CalendarPriceObservation | None:
+        row = self._db.execute(
+            "SELECT * FROM calendar_price_observations WHERE id = ?",
+            (observation_id,),
+        ).fetchone()
+        return self._row_to_calendar_observation(row) if row is not None else None
+
+    def save_calendar_verification(self, verification: CalendarVerification) -> str:
+        """Append one verification attempt linked to its observation/offer."""
+        observation = self.get_calendar_observation(verification.observation_id)
+        if observation is None:
+            raise ValueError(
+                f"unknown calendar observation: {verification.observation_id!r}"
+            )
+        if (
+            observation.source != verification.source
+            or observation.origin_city != verification.origin_city
+            or observation.destination_city != verification.destination_city
+            or observation.travel_date != verification.travel_date
+        ):
+            raise ValueError("verification market/date does not match observation")
+        if verification.search_run_id is not None:
+            run = self._db.execute(
+                "SELECT id FROM search_runs WHERE id = ?",
+                (verification.search_run_id,),
+            ).fetchone()
+            if run is None:
+                raise ValueError(
+                    f"unknown search run: {verification.search_run_id!r}"
+                )
+        if verification.offer_id is not None:
+            offer_row = self._db.execute(
+                "SELECT run_id FROM offers WHERE id = ?",
+                (verification.offer_id,),
+            ).fetchone()
+            if offer_row is None:
+                raise ValueError(f"unknown offer: {verification.offer_id!r}")
+            if str(offer_row["run_id"]) != verification.search_run_id:
+                raise ValueError("verification offer does not belong to its search run")
+        verification_id = uuid.uuid4().hex
+        with self._db:
+            self._db.execute(
+                "INSERT INTO calendar_verifications (id, observation_id, source,"
+                " origin_city, destination_city, travel_date, status, verified_at,"
+                " search_run_id, offer_id, notes_json)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    verification_id,
+                    verification.observation_id,
+                    verification.source,
+                    verification.origin_city,
+                    verification.destination_city,
+                    verification.travel_date.isoformat(),
+                    verification.status.value,
+                    verification.verified_at.isoformat(),
+                    verification.search_run_id,
+                    verification.offer_id,
+                    json.dumps(
+                        list(verification.notes),
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                ),
+            )
+        return verification_id
+
+    def load_calendar_verifications(
+        self,
+        *,
+        origin: str | None = None,
+        destination: str | None = None,
+        date_start: date | None = None,
+        date_end: date | None = None,
+        source: str | None = None,
+        observation_id: str | None = None,
+        latest_only: bool = False,
+    ) -> list[CalendarVerification]:
+        query = "SELECT * FROM calendar_verifications WHERE 1=1"
+        args: list[object] = []
+        if origin is not None:
+            query += " AND origin_city = ?"
+            args.append(origin.strip().upper())
+        if destination is not None:
+            query += " AND destination_city = ?"
+            args.append(destination.strip().upper())
+        if date_start is not None:
+            query += " AND travel_date >= ?"
+            args.append(date_start.isoformat())
+        if date_end is not None:
+            query += " AND travel_date <= ?"
+            args.append(date_end.isoformat())
+        if source is not None:
+            query += " AND source = ?"
+            args.append(source)
+        if observation_id is not None:
+            query += " AND observation_id = ?"
+            args.append(observation_id)
+        query += " ORDER BY travel_date, verified_at, id"
+        rows = self._db.execute(query, args).fetchall()
+        verifications = [self._row_to_calendar_verification(row) for row in rows]
+        if not latest_only:
+            return verifications
+        latest: dict[tuple[str, str, str, date], CalendarVerification] = {}
+        for verification in verifications:
+            key = (
+                verification.source,
+                verification.origin_city,
+                verification.destination_city,
+                verification.travel_date,
+            )
+            current = latest.get(key)
+            if current is None or verification.verified_at >= current.verified_at:
+                latest[key] = verification
+        return [latest[key] for key in sorted(latest)]
+
+    @staticmethod
+    def _row_to_calendar_verification(
+        row: sqlite3.Row,
+    ) -> CalendarVerification:
+        notes_doc = json.loads(row["notes_json"]) if row["notes_json"] else []
+        return CalendarVerification(
+            observation_id=str(row["observation_id"]),
+            source=row["source"],
+            origin_city=row["origin_city"],
+            destination_city=row["destination_city"],
+            travel_date=date.fromisoformat(row["travel_date"]),
+            status=VerificationStatus(row["status"]),
+            verified_at=datetime.fromisoformat(row["verified_at"]),
+            search_run_id=row["search_run_id"],
+            offer_id=row["offer_id"],
+            notes=tuple(str(note) for note in notes_doc),
+        )
+
+    def load_offer_by_id(self, offer_id: str) -> LegOffer | None:
+        row = self._db.execute(
+            "SELECT * FROM offers WHERE id = ?", (offer_id,)
+        ).fetchone()
+        return self._row_to_offer(row) if row is not None else None
+
+    @staticmethod
+    def _row_to_calendar_observation(
+        row: sqlite3.Row,
+    ) -> CalendarPriceObservation:
+        price: Money | None = None
+        if row["price_minor"] is not None and row["currency"] is not None:
+            price = Money(int(row["price_minor"]), str(row["currency"]))
+        notes_doc = json.loads(row["notes_json"]) if row["notes_json"] else []
+        return CalendarPriceObservation(
+            source=row["source"],
+            origin_city=row["origin_city"],
+            destination_city=row["destination_city"],
+            travel_date=date.fromisoformat(row["travel_date"]),
+            status=ObservationStatus(row["status"]),
+            observed_at=datetime.fromisoformat(row["observed_at"]),
+            price=price,
+            confidence=float(row["confidence"]),
+            evidence_ref=row["evidence_ref"],
+            notes=tuple(str(note) for note in notes_doc),
+        )
 
     def load_offers(
         self,

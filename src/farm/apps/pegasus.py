@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
-from farm.apps.session import AppSession, ScreenSnapshot
+from farm.apps.session import AppSession, ScreenSnapshot, ScreenTimeoutError
 from farm.travel.filters import filter_offers
 from farm.travel.model import (
     Airport,
@@ -74,6 +74,9 @@ _AIRPORTS: dict[str, Airport] = {
     "AYT": Airport("AYT", "AYT", "Europe/Istanbul", "TR"),
     "SAW": Airport("SAW", "IST", "Europe/Istanbul", "TR"),
     "IST": Airport("IST", "IST", "Europe/Istanbul", "TR"),
+    "TLL": Airport("TLL", "TLL", "Europe/Tallinn", "EE"),
+    "EVN": Airport("EVN", "EVN", "Asia/Yerevan", "AM"),
+    "HEL": Airport("HEL", "HEL", "Europe/Helsinki", "FI"),
 }
 
 
@@ -111,6 +114,21 @@ PEGASUS_PLACES: dict[str, PegasusPlace] = {
         "Antalya",
         "Antalya",
         Airport("AYT", "AYT", "Europe/Istanbul", "TR"),
+    ),
+    "TLL": PegasusPlace(
+        "Tallinn",
+        "Tallinn",
+        Airport("TLL", "TLL", "Europe/Tallinn", "EE"),
+    ),
+    "EVN": PegasusPlace(
+        "Yerevan",
+        "Yerevan",
+        Airport("EVN", "EVN", "Asia/Yerevan", "AM"),
+    ),
+    "HEL": PegasusPlace(
+        "Helsinki",
+        "Helsinki",
+        Airport("HEL", "HEL", "Europe/Helsinki", "FI"),
     ),
 }
 
@@ -326,6 +344,7 @@ def parse_pegasus_offers(
         )
 
         card_text = " ".join(_normalize_text(det.text or "") for det in card_dets)
+        via_airports = re.findall(r"\bvia\s+[a-z]{3}\b", card_text)
         if "direct" in card_text:
             stops = 0
         else:
@@ -333,6 +352,10 @@ def parse_pegasus_offers(
             if stop_match is not None:
                 stops = int(stop_match.group(1))
             elif "connecting" in card_text:
+                stops = 1
+            elif via_airports:
+                stops = len(via_airports)
+            elif "layover" in card_text:
                 stops = 1
             else:
                 stops = 0
@@ -536,13 +559,54 @@ class PegasusQuoteSource:
         session.wait_for("SEARCH CHEAP FLIGHTS", timeout_s=_WAIT_S)
 
     def _select_route(self, origin: PegasusPlace, destination: PegasusPlace) -> None:
-        self._session.tap_target(
-            TextTarget(
-                r"^\s*(?:From|To|Moscow-Vnukovo|Antalya|Istanbul.*)\s*$",
-                mode="regex",
-                region=(0.0, 0.10, 1.0, 0.70),
-            )
+        snapshot = self._session.snapshot()
+        excluded = {
+            "one-way",
+            "return",
+            "departure date",
+            "return date",
+            "passengers",
+            "search cheap flights",
+            "where should i go?",
+            "from",
+            "to",
+            "x",
+            ".",
+        }
+        dep_date = next(
+            (
+                det
+                for det in snapshot.detections
+                if det.text and "departure date" in det.text.casefold()
+            ),
+            None,
         )
+        if dep_date is not None:
+            dep_cy = _detection_center_y(dep_date)
+            low = dep_cy - 0.16 * snapshot.view.height
+            high = dep_cy - 0.02 * snapshot.view.height
+        else:
+            low = 0.25 * snapshot.view.height
+            high = 0.60 * snapshot.view.height
+        candidates = [
+            det
+            for det in snapshot.detections
+            if det.text
+            and low <= _detection_center_y(det) <= high
+            and det.text.strip().casefold() not in excluded
+            and not re.search(r"\d", det.text)
+        ]
+        if candidates:
+            route_field = max(candidates, key=lambda det: float(det.box[2]))
+            self._session.tap_detection(route_field, snapshot, settle_s=0.5)
+        else:
+            self._session.tap_target(
+                TextTarget(
+                    r"^\s*(?:From|To)\s*$",
+                    mode="regex",
+                    region=(0.0, 0.10, 1.0, 0.70),
+                )
+            )
         self._session.wait_for("Select Route", timeout_s=_WAIT_S)
         self._fill_place(origin, y0=0.12, y1=0.20)
         self._session.wait_for("Select Route", timeout_s=_WAIT_S)
@@ -635,8 +699,24 @@ class PegasusQuoteSource:
             mode="regex",
         )
         self._session.wait_for(date_target, timeout_s=_WAIT_S)
-        self._session.tap_text("Confirm Date", exact=True, timeout_s=_WAIT_S)
-        self._session.wait_for("SEARCH CHEAP FLIGHTS", timeout_s=_WAIT_S)
+        settle = getattr(self._session, "wait_settled", None)
+        if callable(settle):
+            try:
+                settle(timeout_s=2.0, poll_s=0.15, stable_reads=3)
+            except ScreenTimeoutError:
+                pass
+        for attempt in range(2):
+            self._session.tap_text("Confirm Date", exact=True, timeout_s=_WAIT_S)
+            try:
+                self._session.wait_for(
+                    "SEARCH CHEAP FLIGHTS",
+                    timeout_s=8.0 if attempt == 0 else _WAIT_S,
+                )
+            except ScreenTimeoutError:
+                if attempt == 1:
+                    raise
+                continue
+            break
         self._session.wait_for(date_target, timeout_s=_WAIT_S)
 
     def quotes(self, query: LegQuery) -> QuoteBatch:

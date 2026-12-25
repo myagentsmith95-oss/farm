@@ -65,6 +65,7 @@ def _prepare_pegasus(session: AppSession) -> None:
     """Open Pegasus and recover from known screens to its Home search form."""
     launch_app(session, APP_LABEL)
     form_sightings = 0
+    home_tab_taps = 0
     unknown_streak = 0
     for _ in range(18):
         try:
@@ -110,9 +111,23 @@ def _prepare_pegasus(session: AppSession) -> None:
             unknown_streak = 0
             session.tap_detection(close_x, snapshot, settle_s=1.0)
             continue
+        if _has(texts, "Home") and home_tab_taps < 2:
+            # App resumed on More (or a scrolled Home state): the bottom Home
+            # tab is the reliable way back to the search form.
+            home_tab_taps += 1
+            try:
+                session.tap_text(
+                    "Home",
+                    exact=True,
+                    timeout_s=5.0,
+                    region=(0.0, 0.80, 1.0, 1.0),
+                    settle_s=1.0,
+                )
+            except ScreenTimeoutError:
+                pass
+            continue
         if (
-            _has(texts, "Home")
-            or _has(texts, "View All Best Deals")
+            _has(texts, "View All Best Deals")
             or _has(texts, "The Best Deals")
             or _has(texts, "Where Do We Fly?")
         ):

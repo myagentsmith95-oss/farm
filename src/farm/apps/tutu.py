@@ -8,23 +8,17 @@ HID/HDMI actions, guards, snapshots and receipts.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+import time
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 
-from farm.apps.session import AppSession, ScreenSnapshot
+from farm.apps.geometry import detection_center_y, relative_center
+from farm.apps.session import AppSession, ScreenSnapshot, ScreenTimeoutError
+from farm.apps.tutu_results import parse_tutu_offers
 from farm.travel.filters import filter_offers
-from farm.travel.model import (
-    Airport,
-    BaggageRule,
-    Cabin,
-    Coverage,
-    LegOffer,
-    LegQuery,
-    Money,
-    QuoteBatch,
-)
-from farm.vision.frames import FrameView
+from farm.travel.model import Airport, Cabin, Coverage, LegOffer, LegQuery, QuoteBatch
+from farm.vision.ocr_fields import extract_day_month
 from farm.vision.recognition import Detection
 
 # Never interact with fare/payment screens. Callers pass these as the
@@ -47,27 +41,6 @@ RUSSIAN_MONTHS: dict[int, str] = {
     12: "Декабрь",
 }
 _MONTH_NAMES_LOWER = tuple(name.casefold() for name in RUSSIAN_MONTHS.values())
-_AIRPORT_LABELS: dict[str, Airport] = {
-    "внуково": Airport("VKO", "MOW", "Europe/Moscow", "RU"),
-    "шереметьево": Airport("SVO", "MOW", "Europe/Moscow", "RU"),
-    "домодедово": Airport("DME", "MOW", "Europe/Moscow", "RU"),
-    "анталья": Airport("AYT", "AYT", "Europe/Istanbul", "TR"),
-    "стамбул": Airport("IST", "IST", "Europe/Istanbul", "TR"),
-    "сабиха": Airport("SAW", "IST", "Europe/Istanbul", "TR"),
-}
-_CARRIER_ALIASES: dict[str, str] = {
-    "победа": "Pobeda",
-    "pobeda": "Pobeda",
-    "southwind": "Southwind Airlines",
-    "аэрофлот": "Aeroflot",
-    "aeroflot": "Aeroflot",
-    "s7": "S7 Airlines",
-    "pegasus": "Pegasus Airlines",
-    "ajet": "AJet",
-    "turkish airlines": "Turkish Airlines",
-}
-
-
 class TutuError(RuntimeError):
     """Base error for the Tutu adapter."""
 
@@ -95,238 +68,133 @@ TUTU_PLACES: dict[str, TutuPlace] = {
     "AYT": TutuPlace("Antalya", "Анталья", Airport("AYT", "AYT", "Europe/Istanbul", "TR")),
     "IST": TutuPlace("Istanbul", "Стамбул", Airport("IST", "IST", "Europe/Istanbul", "TR")),
     "SAW": TutuPlace("Istanbul", "Стамбул", Airport("SAW", "IST", "Europe/Istanbul", "TR")),
+    "GDN": TutuPlace("Gdansk", "Гданьск", Airport("GDN", "GDN", "Europe/Warsaw", "PL")),
+    "HEL": TutuPlace("Helsinki", "Хельсинки", Airport("HEL", "HEL", "Europe/Helsinki", "FI")),
+    "RIX": TutuPlace("Riga", "Рига", Airport("RIX", "RIX", "Europe/Riga", "LV")),
+    "PAR": TutuPlace("Paris", "Париж", Airport("CDG", "PAR", "Europe/Paris", "FR")),
+    "BER": TutuPlace("Berlin", "Берлин", Airport("BER", "BER", "Europe/Berlin", "DE")),
+    "EVN": TutuPlace("Yerevan", "Ереван", Airport("EVN", "EVN", "Asia/Yerevan", "AM")),
+    "LED": TutuPlace(
+        "Saint Petersburg",
+        "Санкт-Петербург",
+        Airport("LED", "LED", "Europe/Moscow", "RU"),
+    ),
 }
 
-
-def _normalize_text(value: str) -> str:
-    return value.strip().casefold()
-
-
-def _airport_from_label(text: str, fallback: Airport) -> Airport:
-    lowered = _normalize_text(text)
-    for label, airport in _AIRPORT_LABELS.items():
-        if label in lowered:
-            return airport
-    return fallback
+TUTU_ALLOWED_RU_CITIES = frozenset({"MOW", "LED"})
+TUTU_ALLOWED_PARTNER_COUNTRIES = frozenset({"AM", "TR"})
 
 
-def _carrier_from_text(text: str) -> str | None:
-    lowered = _normalize_text(text)
-    for alias, canonical in _CARRIER_ALIASES.items():
-        if alias in lowered:
-            return canonical
+def validate_tutu_scope(origin: TutuPlace, destination: TutuPlace) -> None:
+    """Enforce the owner-approved Tutu role: MOW/LED <-> Armenia/Turkey."""
+    origin_airport = origin.fallback_airport
+    destination_airport = destination.fallback_airport
+    origin_ru = (
+        origin_airport.country == "RU"
+        and origin_airport.city in TUTU_ALLOWED_RU_CITIES
+    )
+    destination_ru = (
+        destination_airport.country == "RU"
+        and destination_airport.city in TUTU_ALLOWED_RU_CITIES
+    )
+    origin_partner = origin_airport.country in TUTU_ALLOWED_PARTNER_COUNTRIES
+    destination_partner = (
+        destination_airport.country in TUTU_ALLOWED_PARTNER_COUNTRIES
+    )
+    if (origin_ru and destination_partner) or (
+        destination_ru and origin_partner
+    ):
+        return
+    raise TutuUnsupportedQuery(
+        "Tutu scope is limited to direct routes between MOW/LED and "
+        "Armenia/Turkey; this directed market is out of scope"
+    )
+
+
+def validate_tutu_scope_codes(
+    origin_code: str,
+    destination_code: str,
+    *,
+    places: Mapping[str, TutuPlace] | None = None,
+) -> tuple[TutuPlace, TutuPlace]:
+    table = {key.upper(): value for key, value in (places or TUTU_PLACES).items()}
+    try:
+        origin = table[origin_code.strip().upper()]
+        destination = table[destination_code.strip().upper()]
+    except KeyError as exc:
+        raise TutuUnsupportedQuery(
+            f"Tutu place is not configured: {exc.args[0]!r}"
+        ) from exc
+    validate_tutu_scope(origin, destination)
+    return origin, destination
+
+_SEARCH_LABELS = ("Найти авиабилеты", "Найти билеты")
+_FORM_WAIT_S = 5.0
+
+
+def _search_label(snapshot: ScreenSnapshot) -> str | None:
+    for label in _SEARCH_LABELS:
+        if snapshot.matching_text(label, mode="contains") is not None:
+            return label
     return None
 
 
-def _detection_center_y(det: Detection) -> float:
-    box = det.box
-    return float(box[1]) + float(box[3]) / 2.0
+def _is_search_form_snapshot(snapshot: ScreenSnapshot) -> bool:
+    if _search_label(snapshot) is None:
+        return False
+    origin = snapshot.matching_text("Откуда", mode="contains")
+    if origin is None:
+        return False
+    _, rel_y = relative_center(origin, snapshot.view.area, snapshot.view)
+    # On cold start Android briefly shows a scaled app preview containing the
+    # same labels at wrong coordinates; only accept the laid-out form fields.
+    return 0.2 <= rel_y <= 0.7
 
 
-def _relative_center(
-    det: Detection, area: tuple[int, int, int, int] | None, view: FrameView
-) -> tuple[float, float]:
-    box = det.box
-    x0, y0, x1, y1 = area or (0, 0, view.width - 1, view.height - 1)
-    width = max(1, x1 - x0 + 1)
-    height = max(1, y1 - y0 + 1)
-    cx = float(box[0]) + float(box[2]) / 2.0
-    cy = float(box[1]) + float(box[3]) / 2.0
-    return (cx - x0) / width, (cy - y0) / height
-
-
-def parse_tutu_offers(
+def _results_snapshot_matches(
     snapshot: ScreenSnapshot,
     *,
-    query: LegQuery,
-    origin_airport: Airport,
-    destination_airport: Airport,
-    retrieved_at: datetime,
-    source: str = "tutu",
-) -> tuple[LegOffer, ...]:
-    """Extract visible flight cards from Tutu result-screen OCR detections."""
-    view = snapshot.view
-    detections = snapshot.detections
-    departures = sorted(
-        (
-            det
-            for det in detections
-            if det.text
-            and re.fullmatch(r"\d{2}:\d{2}", det.text.strip())
-            and _relative_center(det, view.area, view)[0] < 0.35
-            and _relative_center(det, view.area, view)[1] > 0.2
-        ),
-        key=_detection_center_y,
-    )
-    # A result list may show duplicate times in headers; keep first per y band.
-    unique_departures: list[Detection] = []
-    for det in departures:
-        cy = _detection_center_y(det)
-        if not unique_departures or abs(cy - _detection_center_y(unique_departures[-1])) > 8:
-            unique_departures.append(det)
-
-    offers: list[LegOffer] = []
-    for index, dep_det in enumerate(unique_departures[:4]):
-        dep_cy = _detection_center_y(dep_det)
-        next_cy = (
-            _detection_center_y(unique_departures[index + 1])
-            if index + 1 < len(unique_departures)
-            else 1e9
-        )
-        arr_dets = [
-            det
-            for det in detections
-            if det.text
-            and re.fullmatch(r"\d{2}:\d{2}", det.text.strip())
-            and _relative_center(det, view.area, view)[0] > 0.6
-            and abs(_detection_center_y(det) - dep_cy) <= 24
-        ]
-        if not arr_dets:
+    day: date,
+    origin_place: TutuPlace,
+    destination_place: TutuPlace,
+    extra_date_texts: Iterable[str] = (),
+) -> bool:
+    top_texts: list[str] = []
+    for det in snapshot.detections:
+        if not det.text:
             continue
-        arr_det = min(arr_dets, key=lambda det: abs(_detection_center_y(det) - dep_cy))
-        price_dets: list[tuple[float, int, Detection]] = []
-        for det in detections:
-            if not det.text:
-                continue
-            text = det.text.strip()
-            m = re.fullmatch(r"([\d\s]+)[P₽]", text)
-            if not m:
-                continue
-            rel_x, rel_y = _relative_center(det, view.area, view)
-            cy = _detection_center_y(det)
-            if rel_x < 0.6 and cy > dep_cy + 20 and cy < min(next_cy - 4, 1e8):
-                amount = int(re.sub(r"\s+", "", m.group(1)))
-                if amount >= 500:
-                    price_dets.append((cy, amount, det))
-        if not price_dets:
-            continue
-        price_dets.sort(key=lambda item: item[0])
-        _, amount_rub, price_det = price_dets[0]
-        amount_minor = amount_rub * 100
-        dep_text = (dep_det.text or "").strip()
-        arr_text = (arr_det.text or "").strip()
-        dep_hour, dep_minute = map(int, dep_text.split(":"))
-        arr_hour, arr_minute = map(int, arr_text.split(":"))
-
-        card_dets = [
-            det
-            for det in detections
-            if det.text
-            and dep_cy - 80 <= _detection_center_y(det) < min(next_cy, dep_cy + 250)
-        ]
-        card_texts = [det.text or "" for det in card_dets]
-        carrier = "Unknown"
-        for det in sorted(card_dets, key=_detection_center_y):
-            canonical = _carrier_from_text(det.text or "")
-            if canonical is not None:
-                carrier = canonical
-                break
-        if carrier == "Unknown":
-            for det in sorted(card_dets, key=_detection_center_y):
-                text = (det.text or "").strip()
-                if (
-                    text
-                    and not re.search(r"[\d₂₽P]", text)
-                    and _relative_center(det, view.area, view)[0] < 0.6
-                ):
-                    carrier = text
-                    break
-        direct_text = " ".join(card_texts).casefold()
-        stops = 0
-        if "пересад" in direct_text:
-            m_stop = re.search(r"(\d+)\s*пересад", direct_text)
-            stops = int(m_stop.group(1)) if m_stop else 1
-        if "прямой" in direct_text or "прямая" in direct_text:
-            stops = 0
-
-        duration_text = next(
-            (
-                det.text or ""
-                for det in card_dets
-                if re.search(r"\d+\s*ч\s*\d+\s*м", det.text or "")
-            ),
-            "",
-        )
-        m_duration = re.search(r"(\d+)\s*ч\s*(\d+)\s*м", duration_text)
-        duration_minutes = (
-            int(m_duration.group(1)) * 60 + int(m_duration.group(2))
-            if m_duration
-            else None
-        )
-
-        origin_label = next(
-            (
-                det.text or ""
-                for det in card_dets
-                if _relative_center(det, view.area, view)[0] < 0.4
-                and _relative_center(det, view.area, view)[1] > 0.35
-                and any(
-                    name in (det.text or "")
-                    for name in ("Внуково", "Шереметьево", "Домодедово")
-                )
-            ),
-            "",
-        )
-        destination_label = next(
-            (
-                det.text or ""
-                for det in card_dets
-                if _relative_center(det, view.area, view)[0] > 0.6
-                and any(name in (det.text or "") for name in ("Анталья", "Стамбул"))
-            ),
-            "",
-        )
-        origin = _airport_from_label(origin_label, origin_airport)
-        destination = _airport_from_label(destination_label, destination_airport)
-        dep_day = query.dates.start
-        depart_local = datetime(
-            dep_day.year,
-            dep_day.month,
-            dep_day.day,
-            dep_hour,
-            dep_minute,
-            tzinfo=origin.zone,
-        )
-        if duration_minutes is not None:
-            arrive_local = (
-                depart_local + timedelta(minutes=duration_minutes)
-            ).astimezone(destination.zone)
-        else:
-            arrive_local = datetime(
-                dep_day.year,
-                dep_day.month,
-                dep_day.day,
-                arr_hour,
-                arr_minute,
-                tzinfo=destination.zone,
-            )
-            if arrive_local.astimezone(timezone.utc) <= depart_local.astimezone(timezone.utc):
-                arrive_local += timedelta(days=1)
-        checked_included = "без багажа" not in direct_text and "с багажом" in direct_text
-        offers.append(
-            LegOffer(
-                source=source,
-                origin=origin,
-                destination=destination,
-                depart_local=depart_local,
-                arrive_local=arrive_local,
-                carrier=carrier,
-                price=Money(amount_minor, "RUB"),
-                stops=stops,
-                baggage=BaggageRule(checked_included=checked_included),
-                fare_key="tutu_visible",
-                retrieved_at=retrieved_at,
-                confidence=min(
-                    float(getattr(dep_det, "score", 1.0)),
-                    float(getattr(arr_det, "score", 1.0)),
-                    float(getattr(price_det, "score", 1.0)),
-                ),
-                evidence_ref=f"tutu-frame:{view.captured_ns}",
-                passengers=query.passengers,
-                cabin=query.cabin,
-            )
-        )
-    return tuple(offers)
+        _, rel_y = relative_center(det, snapshot.view.area, snapshot.view)
+        if rel_y < 0.2:
+            top_texts.append(det.text)
+    joined = " ".join(top_texts).casefold()
+    expected_token = (day.day, day.month)
+    header_tokens = extract_day_month(top_texts)
+    strip_tokens = extract_day_month(extra_date_texts)
+    date_ok = expected_token in header_tokens
+    if not date_ok and expected_token in strip_tokens:
+        # OCR can drop a trailing zero in the small header date (10 -> 1).
+        # Accept only when the selected date is also present in the date strip.
+        related_days: set[int] = set()
+        if day.day % 10 == 0:
+            related_days.add(day.day // 10)
+        if day.day * 10 <= 31:
+            related_days.add(day.day * 10)
+        if any(
+            header_day in related_days and header_month == day.month
+            for header_day, header_month in header_tokens
+        ):
+            date_ok = True
+    if header_tokens and not date_ok:
+        return False
+    known_cities = {
+        place.display_text.casefold() for place in TUTU_PLACES.values()
+    }
+    present = {city for city in known_cities if city in joined}
+    expected = {
+        origin_place.display_text.casefold(),
+        destination_place.display_text.casefold(),
+    }
+    return not present or present.issubset(expected)
 
 
 class TutuQuoteSource:
@@ -358,32 +226,73 @@ class TutuQuoteSource:
         return place
 
     def _ensure_search_form(self) -> ScreenSnapshot:
-        snapshot = self._session.snapshot()
-        if snapshot.matching_text("Найти авиабилеты", mode="contains") is None:
-            raise TutuAutomationError(
-                "Tutu search form is not visible; open Tutu on the search tab first"
-            )
-        return snapshot
+        last_exc: ScreenTimeoutError | None = None
+        for _ in range(4):
+            try:
+                snapshot = self._session.wait_for(
+                    "Откуда", timeout_s=_FORM_WAIT_S, settle_first=True
+                )
+            except ScreenTimeoutError as exc:
+                last_exc = exc
+                continue
+            if _is_search_form_snapshot(snapshot):
+                return snapshot
+            # The anchor was present but at a launch-preview/transition layout;
+            # wait for the app window to finish drawing, then OCR again.
+            try:
+                self._session.wait_settled(timeout_s=1.5, poll_s=0.15, stable_reads=3)
+            except ScreenTimeoutError:
+                pass
+        raise TutuAutomationError(
+            "Tutu search form is not visible; open Tutu on the search tab first"
+        ) from last_exc
 
-    def _pick_place(self, field_label: str, place: TutuPlace) -> None:
-        self._session.tap_text(field_label, exact=True, timeout_s=_WAIT_S)
-        self._session.wait_for("Введите или выберите город", timeout_s=_WAIT_S)
-        self._session.type_text(place.search_text)
+    def _pick_place(
+        self,
+        field_label: str,
+        place: TutuPlace,
+        *,
+        snapshot: ScreenSnapshot,
+    ) -> ScreenSnapshot:
+        self._session.tap_text(
+            field_label, exact=True, timeout_s=_WAIT_S, snapshot=snapshot
+        )
+        picker_snapshot = self._session.wait_for(
+            "Введите или выберите город", timeout_s=_WAIT_S, settle_first=True
+        )
+        self._session.type_text(
+            place.search_text, guard_snapshot=picker_snapshot
+        )
         # Wait for the typed query (and its suggestions) to render before
         # tapping the city row; a tap during the transition is silently lost.
-        self._session.wait_for(place.search_text, timeout_s=_WAIT_S)
-        self._session.tap_text(place.display_text, exact=True, timeout_s=_WAIT_S)
-        self._session.wait_for("Найти авиабилеты", timeout_s=_WAIT_S)
+        typed_snapshot = self._session.wait_for(
+            place.search_text, timeout_s=_WAIT_S, settle_first=True
+        )
+        self._session.tap_text(
+            place.display_text,
+            exact=True,
+            timeout_s=_WAIT_S,
+            snapshot=typed_snapshot,
+        )
+        return self._session.wait_for(
+            "Найти", timeout_s=_WAIT_S, settle_first=True
+        )
 
-    def _select_date(self, day: date) -> None:
-        self._session.tap_text("Когда", exact=True, timeout_s=_WAIT_S)
-        snapshot = self._session.wait_for("Даты поездки", timeout_s=_WAIT_S)
+    def _select_date(
+        self, day: date, *, snapshot: ScreenSnapshot
+    ) -> ScreenSnapshot:
+        self._session.tap_text(
+            "Когда", exact=True, timeout_s=_WAIT_S, snapshot=snapshot
+        )
+        snapshot = self._session.wait_for(
+            "Даты поездки", timeout_s=_WAIT_S, settle_first=True
+        )
         month_title = f"{RUSSIAN_MONTHS[day.month]} {day.year}"
         headers = []
         for det in snapshot.detections:
             text = (det.text or "").strip().casefold()
             if any(name in text for name in _MONTH_NAMES_LOWER) and re.search(r"\b20\d{2}\b", text):
-                headers.append((_detection_center_y(det), text, det))
+                headers.append((detection_center_y(det), text, det))
         headers.sort(key=lambda item: item[0])
         target_header = next(
             (item for item in headers if month_title.casefold() in item[1]), None
@@ -396,7 +305,7 @@ class TutuQuoteSource:
         for det in snapshot.detections:
             if (det.text or "").strip() != str(day.day):
                 continue
-            cy = _detection_center_y(det)
+            cy = detection_center_y(det)
             if header_y < cy < next_y:
                 day_det = det
                 break
@@ -405,11 +314,70 @@ class TutuQuoteSource:
                 f"day {day.day} is not visible in {month_title!r}"
             )
         self._session.tap_detection(day_det, snapshot)
-        self._session.wait_for("Выбрать", timeout_s=_WAIT_S)
-        self._session.tap_text("Выбрать", exact=True, timeout_s=_WAIT_S)
-        self._session.wait_for("Найти авиабилеты", timeout_s=_WAIT_S)
+        select_snapshot = self._session.wait_for(
+            "Выбрать", timeout_s=_WAIT_S, settle_first=True
+        )
+        self._session.tap_text(
+            "Выбрать",
+            exact=True,
+            timeout_s=_WAIT_S,
+            snapshot=select_snapshot,
+        )
+        return self._session.wait_for(
+            "Найти", timeout_s=_WAIT_S, settle_first=True
+        )
 
-    def quotes(self, query: LegQuery) -> QuoteBatch:
+    @staticmethod
+    def _form_has_route(
+        snapshot: ScreenSnapshot,
+        origin: TutuPlace,
+        destination: TutuPlace,
+    ) -> bool:
+        return (
+            snapshot.matching_text(origin.display_text, mode="contains") is not None
+            and snapshot.matching_text(destination.display_text, mode="contains")
+            is not None
+        )
+
+    def return_to_search_form(
+        self, *, snapshot: ScreenSnapshot | None = None
+    ) -> ScreenSnapshot:
+        """Return from results/picker to the Tutu search form."""
+        if snapshot is None:
+            snapshot = self._session.snapshot()
+        if _is_search_form_snapshot(snapshot):
+            return snapshot
+        arrow = None
+        for det in snapshot.detections:
+            text = (det.text or "").strip()
+            if text not in ("<", "‹", "←", "L", "l"):
+                continue
+            rel_x, rel_y = relative_center(det, snapshot.view.area, snapshot.view)
+            if rel_x < 0.25 and rel_y < 0.15:
+                arrow = det
+                break
+        if arrow is not None:
+            self._session.tap_detection(arrow, snapshot, settle_s=0.8)
+        else:
+            self._session.tap_display(
+                self._session.display_w * 0.075,
+                self._session.display_h * 0.075,
+                settle_s=0.8,
+                guard_snapshot=snapshot,
+            )
+        try:
+            form = self._session.wait_for(
+                "Откуда", timeout_s=_WAIT_S, settle_first=True
+            )
+        except ScreenTimeoutError as exc:
+            raise TutuAutomationError("could not return to Tutu search form") from exc
+        if not _is_search_form_snapshot(form):
+            raise TutuAutomationError("Tutu screen did not return to the search form")
+        return form
+
+    def _validated_query(
+        self, query: LegQuery
+    ) -> tuple[date, TutuPlace, TutuPlace]:
         days = query.dates.all_dates()
         if len(days) != 1:
             raise TutuUnsupportedQuery(
@@ -419,24 +387,79 @@ class TutuQuoteSource:
             raise TutuUnsupportedQuery(
                 "TutuQuoteSource MVP only supports 1 passenger in economy"
             )
-        day = days[0]
         origin_place = self._place(query.origin)
         destination_place = self._place(query.destination)
-        self._ensure_search_form()
-        self._pick_place("Откуда", origin_place)
-        self._pick_place("Куда", destination_place)
-        self._select_date(day)
-        self._session.tap_text("Найти авиабилеты", exact=True, timeout_s=_WAIT_S)
-        snapshot = self._session.wait_for("Фильтры", timeout_s=_WAIT_S)
-        retrieved_at = self._now()
-        offers = parse_tutu_offers(
-            snapshot,
-            query=query,
-            origin_airport=origin_place.fallback_airport,
-            destination_airport=destination_place.fallback_airport,
-            retrieved_at=retrieved_at,
-            source=self.name,
+        validate_tutu_scope(origin_place, destination_place)
+        return days[0], origin_place, destination_place
+
+    def _results_date_strip_texts(self) -> tuple[str, ...]:
+        """Re-OCR the selected-date strip; header OCR can drop a digit."""
+        try:
+            detections = self._session.read_display_region(
+                (0.20, 0.16, 0.90, 0.30)
+            )
+        except Exception:  # noqa: BLE001 - optional confirmation signal
+            return ()
+        return tuple(det.text for det in detections if det.text)
+
+    def _search_day(
+        self,
+        query: LegQuery,
+        day: date,
+        origin_place: TutuPlace,
+        destination_place: TutuPlace,
+        *,
+        form_snapshot: ScreenSnapshot,
+    ) -> QuoteBatch:
+        form_snapshot = self._select_date(day, snapshot=form_snapshot)
+        label = _search_label(form_snapshot)
+        if label is None:
+            raise TutuAutomationError("Tutu search button is not visible")
+        self._session.tap_text(
+            label, exact=True, timeout_s=_WAIT_S, snapshot=form_snapshot
         )
+        snapshot = self._session.wait_for(
+            "Фильтры", timeout_s=_WAIT_S, settle_first=True
+        )
+        offers: tuple[LegOffer, ...] = ()
+        retrieved_at = self._now()
+        for attempt in range(4):
+            matches = _results_snapshot_matches(
+                snapshot,
+                day=day,
+                origin_place=origin_place,
+                destination_place=destination_place,
+            )
+            if not matches:
+                matches = _results_snapshot_matches(
+                    snapshot,
+                    day=day,
+                    origin_place=origin_place,
+                    destination_place=destination_place,
+                    extra_date_texts=self._results_date_strip_texts(),
+                )
+            if matches:
+                retrieved_at = self._now()
+                offers = parse_tutu_offers(
+                    snapshot,
+                    query=query,
+                    origin_airport=origin_place.fallback_airport,
+                    destination_airport=destination_place.fallback_airport,
+                    retrieved_at=retrieved_at,
+                    source=self.name,
+                )
+                if offers:
+                    break
+            if attempt == 3:
+                break
+            try:
+                self._session.wait_settled(
+                    timeout_s=2.0, poll_s=0.15, stable_reads=3
+                )
+            except ScreenTimeoutError:
+                pass
+            time.sleep(1.0)
+            snapshot = self._session.snapshot()
         if not offers:
             raise TutuAutomationError("no flight cards parsed from Tutu results")
         exact_offers = filter_offers(offers, query)
@@ -454,4 +477,40 @@ class TutuQuoteSource:
                 filters_approximate=True,
             ),
             retrieved_at=retrieved_at,
+        )
+
+    def quotes(self, query: LegQuery) -> QuoteBatch:
+        day, origin_place, destination_place = self._validated_query(query)
+        form_snapshot = self._ensure_search_form()
+        after_origin = self._pick_place(
+            "Откуда", origin_place, snapshot=form_snapshot
+        )
+        after_destination = self._pick_place(
+            "Куда", destination_place, snapshot=after_origin
+        )
+        return self._search_day(
+            query,
+            day,
+            origin_place,
+            destination_place,
+            form_snapshot=after_destination,
+        )
+
+    def quotes_from_form(self, query: LegQuery) -> QuoteBatch:
+        """Quote one date from an open form, reusing the route when it matches."""
+        day, origin_place, destination_place = self._validated_query(query)
+        form_snapshot = self._ensure_search_form()
+        if not self._form_has_route(form_snapshot, origin_place, destination_place):
+            after_origin = self._pick_place(
+                "Откуда", origin_place, snapshot=form_snapshot
+            )
+            form_snapshot = self._pick_place(
+                "Куда", destination_place, snapshot=after_origin
+            )
+        return self._search_day(
+            query,
+            day,
+            origin_place,
+            destination_place,
+            form_snapshot=form_snapshot,
         )

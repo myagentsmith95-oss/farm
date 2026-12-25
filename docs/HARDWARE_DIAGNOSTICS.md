@@ -170,6 +170,62 @@ or suffix prices (and EUR/TRY/USD variants). Live-proven on seat-2 for 15 Feb
 parked Home; seat-2 app Settings verified `Language Selection: English`,
 `Currency: EUR`.
 
+**Wizz Air quote smoke**: `.venv/bin/python tools/wizzair_quote.py --seat seat2
+--origin TLL --destination WAW --date 2027-01-15 --direct` launches Wizz Air
+from the Home drawer, dismisses first-run cookie/location dialogs, recovers to
+the Flights search form, runs `WizzAirQuoteSource` behind `AppSession` with
+forbidden booking/payment guards, prints normalized offers + coverage and
+appends receipts (`var/log/receipts/wizzair_quote_<seat>_<date>.jsonl` plus
+action receipts in `wizzair_session_<seat>_<date>.jsonl`), then parks Home.
+Wizz Air's route picker is searchable, its calendar shows availability rather
+than prices, and result cards show `HH:MM-HH:MM`, travel time and `from N EUR`;
+the MVP supports Wizz's Tallinn network (TLL plus TIA/BOJ/BUD/FCO/ROM/VCE/VNO/
+GDN/KRK/WAW/LTN/LON). Never signs in, books or pays. Live-proven on seat-2 for
+TLL→WAW one-way: 15 Jan 2027 09:45→10:25 €23.39 and 12 Feb 2027 09:45→10:25
+€69.99 (both basic fare, no checked bag), parked Home verified. Moscow is not
+a Wizz Air origin/destination (no route result). Recovery was live-tested from
+route-picker, date-picker, results and prefilled-form states; grey calendar
+dates fail cleanly (`WizzAirAutomationError`), and the same query was live-proven
+on seat-1 (including first-run location permission deny).
+
+**Tutu fare-calendar scan**: `.venv/bin/python tools/tutu_calendar.py --seat
+seat2 --origin MOW --destination HEL --start 2027-01-01 --end 2027-02-28`
+launches Tutu, picks one-way directed route, scrolls the date-picker grids,
+parses visible day/price cells into append-only `calendar_price_observations`
+in `var/travel.db` (schema v2), and exports Markdown + CSV under
+`var/calendars/`. Unavailable cells are distinct from failed/not-seen dates.
+Live-proven: initial seat-2 `MOW→HEL` pilot (12 observed, 47 unavailable,
+1m34s) and seat-1 `HEL→MOW` pilot (14 observed, 45 unavailable, 1m51s),
+both seats verified Home. After
+the C189 performance pass, seat-2 `MOW→HEL` runs in 1m16.7s with two
+consecutive scans producing identical observations (10 observed, 49
+unavailable at that time; Tutu market prices refreshed between pilots).
+
+**Tutu calendar verification**: `.venv/bin/python tools/tutu_calendar_verify.py
+--seat seat2 --origin MOW --destination EVN --start 2027-01-15 --end
+2027-01-17 --retries 1` reads the latest calendar observations from
+`var/travel.db`, verifies observed dates with real one-way searches
+(`--all` includes unavailable/failed dates), appends linked
+`calendar_verifications` rows (including failed attempts), reuses the open
+route/date picker between dates, and refreshes Markdown + CSV with verified
+prices, deltas, flight summaries and both timestamps. Tutu scope is limited
+to direct `MOW/LED ↔ Armenia/Turkey` markets (`EVN`, `IST`, `SAW`, `AYT`).
+Live-proven on seat-2: `MOW→EVN` Jan 15–17 verified 2/2 observed dates in
+1m27.94s (~44s/day with reused route), both linked offers 8,827 ₽ VKO→EVN
+direct; seat-2 verified Home afterwards.
+
+**Vision/AppSession timing tools**: `AppSession.snapshot(display_region=...)`
+OCRs only a phone-display ROI (Maa returns full-frame boxes). On a live Tutu
+frame, full-screen OCR measured 3.66–4.17s vs 0.14s for a header ROI (~26×)
+and 1.18s for a month ROI (~3.1×). `wait_settled()` checks cheap frame
+signatures instead of sleeping blindly; `wait_for(settle_first=True)` waits
+for a stable frame before OCR; `tap_text(snapshot=...)` and
+`guard_snapshot=` reuse the latest verified snapshot instead of running
+redundant OCR. Seat-2 Tutu one-day quote time measured 1m18.8s vs 1m43.9s
+baseline (24.2% faster). Calendar prices are displayed "from" fares, not
+verified checkout quotes; always verify cheapest dates with a real one-way
+search.
+
 **Seat visual identity (HDMI-only)**: `rig.yaml` carries an optional
 `visual_id` per seat — expected dominant screen hue (circular mean over
 saturated phone pixels, OpenCV 0..179), tolerance and minimum saturation

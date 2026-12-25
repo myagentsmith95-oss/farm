@@ -2,10 +2,17 @@
 
 import sqlite3
 import stat
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
+from farm.travel.calendar import (
+    CalendarPriceObservation,
+    CalendarVerification,
+    ObservationStatus,
+    ScanRun,
+    VerificationStatus,
+)
 from farm.travel.model import (
     BaggageRule,
     Cabin,
@@ -13,6 +20,7 @@ from farm.travel.model import (
     DateRange,
     FlightSegment,
     LegQuery,
+    Money,
     QuoteBatch,
 )
 from farm.travel.store import SCHEMA_VERSION, TravelStore
@@ -41,10 +49,18 @@ def test_store_creates_schema_indexes_owner_only_file(tmp_path):
         indexes = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
     finally:
         db.close()
-    assert version == SCHEMA_VERSION == 1
-    assert {"search_runs", "offers"} <= tables
+    assert version == SCHEMA_VERSION == 3
+    assert {
+        "search_runs",
+        "offers",
+        "calendar_scan_runs",
+        "calendar_price_observations",
+        "calendar_verifications",
+    } <= tables
     assert "idx_offers_route_date" in indexes
     assert "idx_offers_signature" in indexes
+    assert "idx_calendar_route_date" in indexes
+    assert "idx_calendar_verifications_route_date" in indexes
 
 
 def test_save_and_load_round_trips_all_offer_fields(tmp_path):
@@ -158,3 +174,252 @@ def test_rejects_unknown_schema_version(tmp_path):
     db.close()
     with pytest.raises(ValueError, match="schema version"):
         TravelStore(path)
+
+
+def _observation(
+    day: date,
+    *,
+    status: ObservationStatus = ObservationStatus.OBSERVED,
+    price_minor: int | None = 500000,
+    observed_at=None,
+    origin_city: str = "MOW",
+    destination_city: str = "HEL",
+) -> CalendarPriceObservation:
+    return CalendarPriceObservation(
+        source="tutu",
+        origin_city=origin_city,
+        destination_city=destination_city,
+        travel_date=day,
+        status=status,
+        observed_at=observed_at or now(),
+        price=Money(price_minor, "RUB") if status is ObservationStatus.OBSERVED and price_minor is not None else None,
+        confidence=0.95,
+        evidence_ref="tutu-frame:1",
+        notes=("test",),
+    )
+
+
+def test_calendar_scan_is_append_only_and_latest_view_wins(tmp_path):
+    path = tmp_path / "travel.db"
+    day = date(2027, 1, 1)
+    first = ScanRun(
+        source="tutu",
+        origin_city="MOW",
+        destination_city="HEL",
+        date_start=day,
+        date_end=day + timedelta(days=2),
+        seat="seat2",
+        retrieved_at=now(),
+        observations=(
+            _observation(day, price_minor=500000),
+            _observation(day + timedelta(days=1), status=ObservationStatus.UNAVAILABLE),
+            _observation(day + timedelta(days=2), status=ObservationStatus.FAILED),
+        ),
+        notes=("first",),
+    )
+    later = now() + timedelta(hours=1)
+    second = ScanRun(
+        source="tutu",
+        origin_city="MOW",
+        destination_city="HEL",
+        date_start=day,
+        date_end=day,
+        seat="seat2",
+        retrieved_at=later,
+        observations=(_observation(day, price_minor=450000, observed_at=later),),
+    )
+    with TravelStore(path) as store:
+        first_id = store.save_calendar_scan(first)
+        second_id = store.save_calendar_scan(second)
+        all_rows = store.load_calendar_observations(origin="MOW", destination="HEL")
+        latest = store.load_calendar_observations(
+            origin="MOW", destination="HEL", latest_only=True
+        )
+    assert len(first_id) == 32 and len(second_id) == 32
+    assert len(all_rows) == 4
+    assert [row.status for row in all_rows] == [
+        ObservationStatus.OBSERVED,
+        ObservationStatus.OBSERVED,
+        ObservationStatus.UNAVAILABLE,
+        ObservationStatus.FAILED,
+    ]
+    assert len(latest) == 3
+    assert latest[0] == _observation(
+        day, price_minor=450000, observed_at=later
+    )
+    assert latest[1].status is ObservationStatus.UNAVAILABLE
+    assert latest[2].status is ObservationStatus.FAILED
+
+
+def test_v1_database_upgrades_to_v2_preserving_offers(tmp_path):
+    path = tmp_path / "v1.db"
+    db = sqlite3.connect(path)
+    db.executescript(
+        """
+        CREATE TABLE search_runs (
+            id TEXT PRIMARY KEY, source TEXT NOT NULL, query_json TEXT NOT NULL,
+            coverage_json TEXT NOT NULL, retrieved_at TEXT NOT NULL,
+            offer_count INTEGER NOT NULL
+        );
+        PRAGMA user_version = 1;
+        """
+    )
+    db.execute(
+        "INSERT INTO search_runs VALUES ('old', 'tutu', '{}', '{}', '2027-01-01T00:00:00+00:00', 0)"
+    )
+    db.commit()
+    db.close()
+    with TravelStore(path) as store:
+        assert store.load_offers() == []
+        assert store.load_calendar_observations() == []
+    db = sqlite3.connect(path)
+    try:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+        assert db.execute("SELECT id FROM search_runs").fetchall() == [("old",)]
+    finally:
+        db.close()
+
+
+def test_v2_database_upgrades_to_v3_with_verifications_table(tmp_path):
+    path = tmp_path / "v2.db"
+    db = sqlite3.connect(path)
+    db.execute("PRAGMA user_version = 2")
+    db.commit()
+    db.close()
+    with TravelStore(path) as store:
+        assert store.load_calendar_verifications() == []
+    db = sqlite3.connect(path)
+    try:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 3
+        tables = {
+            r[0]
+            for r in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+        assert "calendar_verifications" in tables
+    finally:
+        db.close()
+
+
+def test_calendar_verifications_append_link_and_latest_view(tmp_path):
+    path = tmp_path / "travel.db"
+    day = date(2027, 1, 1)
+    scan = ScanRun(
+        source="tutu",
+        origin_city="MOW",
+        destination_city="AYT",
+        date_start=day,
+        date_end=day,
+        seat="seat2",
+        retrieved_at=now(),
+        observations=(_observation(day, destination_city="AYT"),),
+    )
+    batch = QuoteBatch(
+        source="tutu",
+        query=LegQuery("MOW", "AYT", DateRange(day, day), direct_only=True),
+        offers=(offer(source="tutu", day=day, price_minor=1800000),),
+        coverage=Coverage(),
+        retrieved_at=now(),
+    )
+    later = datetime(2027, 1, 1, 13, 0, tzinfo=timezone.utc)
+    earlier = datetime(2027, 1, 1, 12, 30, tzinfo=timezone.utc)
+    with TravelStore(path) as store:
+        store.save_calendar_scan(scan)
+        ref = store.load_calendar_observation_refs(
+            origin="MOW", destination="AYT", latest_only=True
+        )[0]
+        failed = CalendarVerification(
+            observation_id=ref.id,
+            source="tutu",
+            origin_city="MOW",
+            destination_city="AYT",
+            travel_date=day,
+            status=VerificationStatus.FAILED,
+            verified_at=earlier,
+            notes=("timeout",),
+        )
+        store.save_calendar_verification(failed)
+        saved = store.save_batch_with_offer_ids(batch)
+        assert len(saved.run_id) == 32
+        assert len(saved.offer_ids) == 1
+        verified = CalendarVerification(
+            observation_id=ref.id,
+            source="tutu",
+            origin_city="MOW",
+            destination_city="AYT",
+            travel_date=day,
+            status=VerificationStatus.VERIFIED,
+            verified_at=later,
+            search_run_id=saved.run_id,
+            offer_id=saved.offer_ids[0],
+        )
+        store.save_calendar_verification(verified)
+        all_rows = store.load_calendar_verifications(
+            origin="MOW", destination="AYT"
+        )
+        latest = store.load_calendar_verifications(
+            origin="MOW", destination="AYT", latest_only=True
+        )
+        loaded_offer = store.load_offer_by_id(saved.offer_ids[0])
+    assert [row.status for row in all_rows] == [
+        VerificationStatus.FAILED,
+        VerificationStatus.VERIFIED,
+    ]
+    assert latest == [verified]
+    assert loaded_offer is not None and loaded_offer.price.amount_minor == 1800000
+
+
+def test_calendar_verification_rejects_mismatched_links(tmp_path):
+    path = tmp_path / "travel.db"
+    day = date(2027, 1, 1)
+    scan = ScanRun(
+        source="tutu",
+        origin_city="MOW",
+        destination_city="AYT",
+        date_start=day,
+        date_end=day,
+        seat="seat2",
+        retrieved_at=now(),
+        observations=(_observation(day, destination_city="AYT"),),
+    )
+    other_batch = QuoteBatch(
+        source="tutu",
+        query=LegQuery("MOW", "AYT", DateRange(day, day), direct_only=True),
+        offers=(offer(source="tutu", day=day),),
+        coverage=Coverage(),
+        retrieved_at=now(),
+    )
+    with TravelStore(path) as store:
+        store.save_calendar_scan(scan)
+        ref = store.load_calendar_observation_refs(latest_only=True)[0]
+        other_run = store.save_batch_with_offer_ids(other_batch)
+        second_run = store.save_batch_with_offer_ids(other_batch)
+    with pytest.raises(ValueError, match="does not match observation"):
+        with TravelStore(path) as store:
+            store.save_calendar_verification(
+                CalendarVerification(
+                    observation_id=ref.id,
+                    source="tutu",
+                    origin_city="MOW",
+                    destination_city="HEL",
+                    travel_date=day,
+                    status=VerificationStatus.FAILED,
+                    verified_at=datetime(2027, 1, 1, 13, 0, tzinfo=timezone.utc),
+                )
+            )
+    with pytest.raises(ValueError, match="does not belong"):
+        with TravelStore(path) as store:
+            store.save_calendar_verification(
+                CalendarVerification(
+                    observation_id=ref.id,
+                    source="tutu",
+                    origin_city="MOW",
+                    destination_city="AYT",
+                    travel_date=day,
+                    status=VerificationStatus.VERIFIED,
+                    verified_at=datetime(2027, 1, 1, 13, 0, tzinfo=timezone.utc),
+                    search_run_id=other_run.run_id,
+                    offer_id=second_run.offer_ids[0],
+                )
+            )

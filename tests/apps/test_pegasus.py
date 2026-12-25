@@ -138,6 +138,36 @@ def test_parse_pegasus_offers_handles_connecting_stop_flag_and_dot_price():
     assert offers[0].price.currency == "EUR"
 
 
+def test_parse_pegasus_offers_detects_via_airport_and_layover_as_connecting():
+    dets = [
+        _det("EVN", x=746, y=530, w=40, h=24),
+        _det("HEL", x=1134, y=530, w=38, h=24),
+        _det("03:15", x=746, y=558, w=80, h=35),
+        _det("13:45", x=1092, y=558, w=80, h=35),
+        _det("12h 30m", x=910, y=565, w=102, h=22),
+        _det("Via SAW", x=748, y=650, w=74, h=22),
+        _det("6 hours 25 minutes layover", x=930, y=650, w=200, h=22),
+        _det("563.00 EUR", x=1000, y=710, w=150, h=30),
+    ]
+    query = LegQuery(
+        "EVN",
+        "HEL",
+        DateRange(date(2027, 1, 15), date(2027, 1, 15)),
+        direct_only=True,
+    )
+    offers = parse_pegasus_offers(
+        _snap(dets),
+        query=query,
+        origin_airport=PEGASUS_PLACES["MOW"].fallback_airport,
+        destination_airport=PEGASUS_PLACES["AYT"].fallback_airport,
+        retrieved_at=_NOW,
+    )
+    assert len(offers) == 1
+    assert offers[0].stops == 1
+    assert offers[0].price.amount_minor == 56300
+    assert offers[0].price.currency == "EUR"
+
+
 class FakePegasusSession:
     def __init__(self, *, start_state="form", initial_month="February 2027"):
         self.state = start_state
@@ -254,7 +284,9 @@ class FakePegasusSession:
     def tap_target(self, target, **kwargs):
         query = target.query if hasattr(target, "query") else str(target)
         self.actions.append(("tap_target", query))
-        if self.state == "form" and "Moscow-Vnukovo" in query:
+        if self.state == "form" and (
+            "Moscow-Vnukovo" in query or "From" in query or "To" in query
+        ):
             self.state = "route"
         elif self.state == "route" and query == "Moscow-Vnukovo":
             self.route_from = "Moscow-Vnukovo"
@@ -294,7 +326,15 @@ class FakePegasusSession:
 
     def tap_detection(self, detection, snapshot=None, **kwargs):
         self.actions.append(("tap_detection", detection.text))
-        if self.state == "calendar" and detection.text and detection.text.isdigit():
+        if self.state == "form" and detection.text in (
+            "Moscow-Vnukovo",
+            "From",
+            "Yerevan",
+            "Helsinki",
+            "Antalya",
+        ):
+            self.state = "route"
+        elif self.state == "calendar" and detection.text and detection.text.isdigit():
             self.selected_day = int(detection.text)
             day = self.selected_day
             self.form_date = f"{day:02d}.02.2027"

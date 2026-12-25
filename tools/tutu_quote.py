@@ -22,6 +22,7 @@ from farm.apps.session import AppSession  # noqa: E402
 from farm.apps.tutu import (  # noqa: E402
     TUTU_FORBIDDEN_SCREENS,
     TutuQuoteSource,
+    _is_search_form_snapshot,
 )
 from farm.registry.seat_config import SeatConfig  # noqa: E402
 from farm.travel.model import LegQuery  # noqa: E402
@@ -41,9 +42,22 @@ _default_recognition = default_recognition
 
 
 def _launch_tutu(session: AppSession) -> None:
-    """Open Tutu from Home drawer and wait for its search form."""
+    """Open Tutu from the Home drawer, escaping a resumed results screen."""
     launch_app(session, APP_LABEL)
-    session.wait_for("Найти авиабилеты", timeout_s=20.0)
+    snapshot = session.snapshot()
+    if _is_search_form_snapshot(snapshot):
+        return
+    has_back_arrow = any(
+        (det.text or "").strip() in ("<", "‹", "←", "L", "l")
+        and det.center[0] < 0.2 * snapshot.view.width
+        and det.center[1] < 0.15 * snapshot.view.height
+        for det in snapshot.detections
+    )
+    if has_back_arrow:
+        try:
+            TutuQuoteSource(session).return_to_search_form(snapshot=snapshot)
+        except Exception:  # noqa: BLE001 - source will raise its normal form error
+            pass
 
 
 def main(
