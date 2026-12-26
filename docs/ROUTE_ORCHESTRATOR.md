@@ -67,6 +67,18 @@ Each command must:
 The playbook is source-agnostic: another app can be swapped into a leg by
 changing `sources` in the playbook once its adapter is registered.
 
+## Live verification (seat 1, Jan 2027 MOW→AYT→TLL)
+
+- Orchestrated full build on a separate benchmark DB:
+  `var/benchmarks/jan2027_seat1_orchestrated_20261226T163224Z`.
+- 4 phases, exit 0, all phases parked Home, wall 37m45s:
+  Pegasus calendar-only 102s; Tutu month calendar 76s; Tutu search on
+  18 planned dates 1531s; Pegasus search on 9 flight dates 556s.
+- 13 of 31 Tutu dates were skipped by the planner.
+- After the Q4 missing-direct-chip pagination fix, a targeted Jan 6 rerun
+  restored 17 viable departure dates and benchmark ranking parity.
+- Effective end-to-end with the correction: ~39m35s vs ~62m46s baseline.
+
 ## Safety rules
 
 - One seat, one app phase at a time; no concurrent live seats.

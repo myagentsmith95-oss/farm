@@ -781,21 +781,17 @@ class TutuQuoteSource:
                     break
         if not offers or snapshot is None:
             raise TutuAutomationError("no flight cards parsed from Tutu results")
-        if direct_filter == "unavailable":
-            # No direct-filter chip means there are no direct results on this
-            # screen; keep only locally verified direct cards from page 1.
-            all_offers = tuple(offers)
-            pages = 1
-            truncated = False
-        else:
-            all_offers, pages, truncated = self._collect_result_pages(
-                snapshot,
-                offers,
-                query=query,
-                day=day,
-                origin_place=origin_place,
-                destination_place=destination_place,
-            )
+        # Even when the direct chip is missing/unavailable, paginate the
+        # results and rely on local filtering: page 1 alone is not proof that
+        # no further direct offers exist below the fold.
+        all_offers, pages, truncated = self._collect_result_pages(
+            snapshot,
+            offers,
+            query=query,
+            day=day,
+            origin_place=origin_place,
+            destination_place=destination_place,
+        )
         exact_offers = filter_offers(all_offers, query)
         return QuoteBatch(
             source=self.name,

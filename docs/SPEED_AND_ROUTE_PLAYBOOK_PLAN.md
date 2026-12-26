@@ -1,8 +1,9 @@
 # Speed + Route-Playbook Plan
 
-Status: Steps 1-3 implemented (pure route planner, split calendar/search
-phases, generic cross-app orchestrator + MOW→AYT→TLL playbook CLI); next is
-the live seat-1 benchmark and negative-route evidence.
+Status: Steps 1-4 implemented and live-verified on seat 1 (pure route planner,
+split phases, generic orchestrator + MOW→AYT→TLL playbook, ~38-40m fresh
+build vs ~63m baseline). Next: remaining P0/P1 speed batch + negative-route
+evidence matrix.
 Dates: 2026-12-26.
 Related: `docs/NEW_APP_ONBOARDING.md`, `docs/NEXT_WORK_PLAN.md`,
 `docs/decision-memo.md` (C211-C213), accepted PR docs
@@ -157,11 +158,22 @@ From accepted PR #176 + measured review, prioritized after correctness:
      zero flight markers is downgraded to ambiguous instead of persisting
      all-no-flight evidence.
    - Live benchmark + negative-route evidence matrix still pending.
-4. **Benchmark seat 1 again**
-   - target: 18 Tutu verification dates (validated from benchmark DB; earlier
-     estimate said 17), fresh build <=~44m without OCR changes
+4. **Benchmark seat 1 again — DONE**
+   - fresh orchestrated seat-1 Jan 2027 run on separate benchmark DB
+     `var/benchmarks/jan2027_seat1_orchestrated_20261226T163224Z`:
+     4 phases, exit 0, all phases parked Home, wall **37m45s**
+     (Pegasus calendar 102s, Tutu calendar 76s, Tutu search 18 dates 1531s,
+     Pegasus search 9 dates 556s). Planner skipped 13 of 31 Tutu dates.
+   - live run exposed Q4: Jan 6 missing direct chip caused early return after
+     page 1 (1 offer instead of 9-10). Fixed pagination fallback + regression
+     test; targeted seat-1 Jan 6 rerun took 1m50s and restored 17 viable
+     departure dates, top Jan 13 11h50 11,865 RUB, Jan 6 11h50 26,373 RUB.
+   - effective end-to-end with correction ~39m35s vs ~62m46s baseline
+     (~23m saved, ~37%); a fresh fixed run skips the extra retry.
 5. **P0/P1 speed batch**
-   - Q1/Q2 correctness, paging stop reasons, snapshot reuse, settle crop
+   - done: Q2 all-no-flight month guard, Q4 missing-direct-chip pagination
+   - remaining: Q1 Cyrillic `Р` ruble regex, paging `stop_reason`,
+     snapshot reuse, settle crop, tiny OCR benchmark
 6. **Tiny OCR host benchmark + adoption if parser equality holds**
 7. **Measure again; then consider synchronous pipeline/state-key work from PR #175**
 

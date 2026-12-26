@@ -813,6 +813,43 @@ def test_tutu_result_pagination_uses_safe_scroll_and_stops_on_no_new_pages():
     assert all(0 < y1 - y2 < session.display_h * 0.25 for _x1, y1, _x2, y2 in swipes)
 
 
+class _NoChipPagedTutuSession(_PagedTutuSession):
+    def _snapshot(self):
+        snap = super()._snapshot()
+        if self.state == "results":
+            return ScreenSnapshot(
+                view=snap.view,
+                frame=snap.frame,
+                detections=tuple(
+                    det
+                    for det in snap.detections
+                    if not (
+                        det.text == "Прямой"
+                        and det.box[1] < 240
+                    )
+                ),
+            )
+        return snap
+
+
+def test_tutu_missing_direct_chip_still_paginates_results():
+    session = _NoChipPagedTutuSession()
+    source = TutuQuoteSource(session, clock=lambda: _NOW)
+    query = LegQuery(
+        "MOW",
+        "AYT",
+        DateRange(date(2027, 2, 11), date(2027, 2, 11)),
+        direct_only=True,
+    )
+    batch = source.quotes(query)
+    assert len(batch.offers) == 1
+    swipes = [action[1] for action in session.actions if action[0] == "swipe"]
+    assert swipes
+    assert batch.coverage.notes[1].startswith(
+        "direct_filter=unavailable; pages_scanned=3"
+    )
+
+
 def test_tutu_source_applies_exact_local_constraints_after_parse():
     session = FakeTutuSession()
     source = TutuQuoteSource(session, clock=lambda: _NOW)
