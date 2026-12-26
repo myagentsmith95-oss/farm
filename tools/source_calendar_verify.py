@@ -7,6 +7,14 @@ recorded without searching, and only flight (or ambiguous) dates run a full
 search. If month-level scanning is unavailable or fails, the tool falls back
 to searching every date. Every result is appended as standalone calendar
 verifications (observation_id is NULL), then exported as Markdown/CSV.
+
+Phases can be split explicitly:
+
+* ``--calendar-only`` runs only the cheap month-level classification, records
+  no-flight dates, and performs zero offer searches.
+* ``--dates YYYY-MM-DD,...`` skips calendar scanning and searches exactly the
+  supplied candidate dates.
+
 Search-only: never logs in, books or pays.
 """
 
@@ -42,6 +50,46 @@ from tools.tutu_calendar import _slug, export_calendar_files  # noqa: E402
 from tools.wizzair_quote import _prepare_wizzair  # noqa: E402
 
 
+def _parse_explicit_dates(raw: str) -> list[date]:
+    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    if not parts:
+        raise ValueError("--dates needs at least one YYYY-MM-DD date")
+    return sorted({date.fromisoformat(part) for part in parts})
+
+
+def _calendar_day_summary(
+    kinds: dict[date, CalendarDayKind], days: Sequence[date]
+) -> dict[str, list[str]]:
+    result: dict[str, list[str]] = {
+        kind.value: [] for kind in CalendarDayKind
+    }
+    for day in days:
+        kind = kinds.get(day, CalendarDayKind.AMBIGUOUS)
+        result[kind.value].append(day.isoformat())
+    return result
+
+
+def _no_flight_verification(
+    *,
+    source: str,
+    origin: str,
+    destination: str,
+    day: date,
+    verified_at: datetime,
+    notes: tuple[str, ...],
+) -> CalendarVerification:
+    return CalendarVerification(
+        observation_id=None,
+        source=source,
+        origin_city=origin,
+        destination_city=destination,
+        travel_date=day,
+        status=VerificationStatus.NO_FLIGHT,
+        verified_at=verified_at,
+        notes=notes,
+    )
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -62,6 +110,16 @@ def main(
     parser.add_argument("--start", required=True, help="YYYY-MM-DD")
     parser.add_argument("--end", required=True, help="YYYY-MM-DD")
     parser.add_argument("--retries", type=int, default=0)
+    parser.add_argument(
+        "--calendar-only",
+        action="store_true",
+        help="run only the cheap month calendar scan; never search offers",
+    )
+    parser.add_argument(
+        "--dates",
+        default=None,
+        help="comma-separated explicit YYYY-MM-DD dates to search; skips calendar scan",
+    )
     parser.add_argument("--seats-file", default="seats/rig.yaml")
     parser.add_argument("--console", default="http://127.0.0.1:8000")
     parser.add_argument("--db", default="var/travel.db")
@@ -69,6 +127,7 @@ def main(
     parser.add_argument("--log", default=None)
     parser.add_argument("--session-log", default=None)
     args = parser.parse_args(argv)
+    explicit_dates: list[date] | None = None
     try:
         start = date.fromisoformat(args.start)
         end = date.fromisoformat(args.end)
@@ -76,6 +135,18 @@ def main(
             raise ValueError("--end must not be before --start")
         if args.retries < 0:
             raise ValueError("--retries must not be negative")
+        if args.dates is not None:
+            explicit_dates = _parse_explicit_dates(args.dates)
+            if args.calendar_only:
+                raise ValueError("--calendar-only cannot be combined with --dates")
+            outside = [
+                day for day in explicit_dates if not start <= day <= end
+            ]
+            if outside:
+                raise ValueError(
+                    "--dates outside --start/--end: "
+                    + ", ".join(day.isoformat() for day in outside)
+                )
     except ValueError as exc:
         print(f"bad query: {exc}", file=sys.stderr)
         return 2
@@ -103,6 +174,11 @@ def main(
     log_path.parent.mkdir(parents=True, exist_ok=True)
     out_dir = Path(args.out_dir)
     now_fn = clock or (lambda: datetime.now(timezone.utc))
+    phase = (
+        "calendar-only"
+        if args.calendar_only
+        else ("search-only" if explicit_dates is not None else "full")
+    )
     summary: dict[str, object] = {
         "tool": "source_calendar_verify",
         "source": source_name,
@@ -111,10 +187,19 @@ def main(
         "destination": destination,
         "start": start.isoformat(),
         "end": end.isoformat(),
+        "phase": phase,
         "ok": False,
         "error": None,
         "parked_home": True,
         "dates": (end - start).days + 1,
+        "search_dates": (
+            0
+            if args.calendar_only
+            else len(explicit_dates)
+            if explicit_dates is not None
+            else (end - start).days + 1
+        ),
+        "quote_calls": 0,
         "attempts": {status.value: 0 for status in VerificationStatus},
     }
 
@@ -171,13 +256,57 @@ def main(
         need_prepare = True
         calendar_kinds: dict[date, CalendarDayKind] = {}
         calendar_scan_error: str | None = None
+        calendar_scan_mode = (
+            "skipped (explicit --dates)"
+            if explicit_dates is not None
+            else "not available"
+        )
+        quote_calls = 0
         all_days = [
             start + timedelta(days=offset)
             for offset in range((end - start).days + 1)
         ]
+        search_days = (
+            []
+            if args.calendar_only
+            else (explicit_dates if explicit_dates is not None else all_days)
+        )
         try:
             classify_calendar = getattr(source, "calendar_day_kinds", None)
-            if source_name == "pegasus" and callable(classify_calendar):
+            if args.calendar_only:
+                if not callable(classify_calendar):
+                    raise RuntimeError(
+                        f"source {source_name} does not support calendar-only scan"
+                    )
+                prepare_fn(session)
+                if callable(source_preferences) and not preferences_verified:
+                    source_preferences()
+                    preferences_verified = True
+                need_prepare = False
+                calendar_kinds = classify_calendar(
+                    origin, destination, all_days
+                )
+                calendar_scan_mode = "month-level"
+                for day in all_days:
+                    if calendar_kinds.get(day) is CalendarDayKind.NO_FLIGHT:
+                        no_flight = _no_flight_verification(
+                            source=source_name,
+                            origin=origin,
+                            destination=destination,
+                            day=day,
+                            verified_at=now_fn(),
+                            notes=(
+                                "month-level calendar scan classified this date as "
+                                "no flight (no price marker or bold day signal)",
+                            ),
+                        )
+                        store.save_calendar_verification(no_flight)
+                        attempt_counts[no_flight.status.value] += 1
+            elif (
+                source_name == "pegasus"
+                and callable(classify_calendar)
+                and explicit_dates is None
+            ):
                 try:
                     prepare_fn(session)
                     if (
@@ -190,12 +319,13 @@ def main(
                     calendar_kinds = classify_calendar(
                         origin, destination, all_days
                     )
+                    calendar_scan_mode = "month-level"
                 except Exception as exc:  # noqa: BLE001 - fall back to per-day
                     calendar_scan_error = f"{type(exc).__name__}: {exc}"
+                    calendar_scan_mode = "per-day fallback"
                     calendar_kinds = {}
                     need_prepare = True
-            day = start
-            while day <= end:
+            for day in search_days:
                 query = LegQuery(
                     origin,
                     destination,
@@ -203,13 +333,11 @@ def main(
                     direct_only=True,
                 )
                 if calendar_kinds.get(day) is CalendarDayKind.NO_FLIGHT:
-                    no_flight = CalendarVerification(
-                        observation_id=None,
+                    no_flight = _no_flight_verification(
                         source=source_name,
-                        origin_city=origin,
-                        destination_city=destination,
-                        travel_date=day,
-                        status=VerificationStatus.NO_FLIGHT,
+                        origin=origin,
+                        destination=destination,
+                        day=day,
                         verified_at=now_fn(),
                         notes=(
                             "month-level calendar scan classified this date as "
@@ -218,7 +346,6 @@ def main(
                     )
                     store.save_calendar_verification(no_flight)
                     attempt_counts[no_flight.status.value] += 1
-                    day += timedelta(days=1)
                     continue
                 for _ in range(1 + args.retries):
                     try:
@@ -238,6 +365,7 @@ def main(
                                 prepare_fn(session)
                         else:
                             prepare_fn(session)
+                        quote_calls += 1
                         batch = source.quotes(query)
                         saved = store.save_batch_with_offer_ids(batch)
                         selected = select_direct_offer(batch)
@@ -278,13 +406,11 @@ def main(
                         # The flow closed the date picker back to the form, so
                         # the next day can reuse the form without relaunching.
                         need_prepare = False
-                        no_flight = CalendarVerification(
-                            observation_id=None,
+                        no_flight = _no_flight_verification(
                             source=source_name,
-                            origin_city=origin,
-                            destination_city=destination,
-                            travel_date=day,
-                            status=VerificationStatus.NO_FLIGHT,
+                            origin=origin,
+                            destination=destination,
+                            day=day,
                             verified_at=now_fn(),
                             notes=(
                                 "calendar date has no price marker; treated as no flight",
@@ -308,7 +434,6 @@ def main(
                         )
                         store.save_calendar_verification(failed)
                         attempt_counts[VerificationStatus.FAILED.value] += 1
-                day += timedelta(days=1)
             csv_path, md_path = export_calendar_files(
                 store,
                 origin=origin,
@@ -336,20 +461,17 @@ def main(
                     "ok": True,
                     "attempts": attempt_counts,
                     "statuses": latest_counts,
-                    "calendar_scan": (
-                        "per-day fallback"
-                        if calendar_scan_error is not None
-                        else (
-                            "month-level"
-                            if calendar_kinds
-                            else "not available"
-                        )
-                    ),
+                    "quote_calls": quote_calls,
+                    "calendar_scan": calendar_scan_mode,
                     "calendar_scan_error": calendar_scan_error,
                     "csv": str(csv_path),
                     "markdown": str(md_path),
                 }
             )
+            if args.calendar_only:
+                summary["calendar_days"] = _calendar_day_summary(
+                    calendar_kinds, all_days
+                )
         except Exception as exc:  # noqa: BLE001
             summary["error"] = f"{type(exc).__name__}: {exc}"
             print(f"source calendar verification failed: {summary['error']}", file=sys.stderr)

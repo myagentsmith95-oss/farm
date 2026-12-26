@@ -38,7 +38,7 @@ def verify_date(
     *,
     store: TravelStore,
     source: VerificationSource,
-    observation_id: str,
+    observation_id: str | None,
     source_name: str,
     origin: str,
     destination: str,

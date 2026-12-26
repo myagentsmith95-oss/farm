@@ -373,3 +373,115 @@ def test_verifier_requires_existing_calendar_scan(tmp_path, capsys):
     )
     assert code == 1
     assert "run tools/tutu_calendar.py first" in capsys.readouterr().err
+
+
+def test_verifier_explicit_dates_searches_exact_candidate_list(tmp_path, capsys):
+    db = tmp_path / "travel.db"
+    _seed_calendar(db)
+    backend = FakeBackend()
+    recognition = FakeRecognition()
+    source = FakeSource()
+    log = tmp_path / "verify.jsonl"
+    code = tutu_calendar_verify.main(
+        [
+            "--seat", "seat2",
+            "--origin", "MOW",
+            "--destination", "AYT",
+            "--start", "2027-01-01",
+            "--end", "2027-01-04",
+            "--dates", "2027-01-04,2027-01-02",
+            "--already-open",
+            "--db", str(db),
+            "--out-dir", str(tmp_path / "calendars"),
+            "--log", str(log),
+            "--session-log", str(tmp_path / "session.jsonl"),
+        ],
+        fetch=lambda url, seat: _view(),
+        open_backend=lambda seat: backend,
+        recognition_factory=lambda: recognition,
+        source_factory=lambda session: source,
+        load_seat=lambda path, sid: _seat(),
+        clock=lambda: _NOW + timedelta(minutes=5),
+        sleep=lambda s: None,
+    )
+    assert code == 0
+    # Jan 4 is calendar-unavailable but explicitly requested; Jan 1/3 not searched.
+    assert source.calls == {date(2027, 1, 2): 1, date(2027, 1, 4): 1}
+    summary = json.loads(log.read_text().splitlines()[0])
+    assert summary["ok"] is True
+    assert summary["dates"] == 2
+    assert summary["selected_dates"] == ["2027-01-02", "2027-01-04"]
+    assert summary["statuses"]["verified"] == 1
+    assert summary["statuses"]["no_direct_offer"] == 1
+    with TravelStore(db) as store:
+        latest = {
+            item.travel_date: item
+            for item in store.load_calendar_verifications(
+                origin="MOW", destination="AYT", latest_only=True
+            )
+        }
+    assert date(2027, 1, 1) not in latest
+    assert date(2027, 1, 3) not in latest
+    assert latest[date(2027, 1, 4)].status is VerificationStatus.VERIFIED
+
+
+def test_verifier_explicit_dates_works_without_calendar_observation(tmp_path):
+    db = tmp_path / "travel.db"
+    backend = FakeBackend()
+    recognition = FakeRecognition()
+    source = FakeSource()
+    log = tmp_path / "verify.jsonl"
+    code = tutu_calendar_verify.main(
+        [
+            "--seat", "seat2",
+            "--origin", "MOW",
+            "--destination", "AYT",
+            "--start", "2027-01-01",
+            "--end", "2027-01-02",
+            "--dates", "2027-01-02",
+            "--already-open",
+            "--db", str(db),
+            "--out-dir", str(tmp_path / "calendars"),
+            "--log", str(log),
+            "--session-log", str(tmp_path / "session.jsonl"),
+        ],
+        fetch=lambda url, seat: _view(),
+        open_backend=lambda seat: backend,
+        recognition_factory=lambda: recognition,
+        source_factory=lambda session: source,
+        load_seat=lambda path, sid: _seat(),
+        clock=lambda: _NOW + timedelta(minutes=5),
+        sleep=lambda s: None,
+    )
+    assert code == 0
+    assert source.calls == {date(2027, 1, 2): 1}
+    with TravelStore(db) as store:
+        verifications = store.load_calendar_verifications(
+            origin="MOW", destination="AYT"
+        )
+    assert len(verifications) == 1
+    assert verifications[0].observation_id is None
+    assert verifications[0].status is VerificationStatus.NO_DIRECT_OFFER
+
+
+def test_verifier_rejects_bad_explicit_date_arguments(tmp_path, capsys):
+    for extra in (
+        ["--dates", "2027-01-03"],
+        ["--dates", "2027-01-03", "--all"],
+        ["--dates", "not-a-date"],
+    ):
+        code = tutu_calendar_verify.main(
+            [
+                "--seat", "seat2",
+                "--origin", "MOW",
+                "--destination", "AYT",
+                "--start", "2027-01-01",
+                "--end", "2027-01-02",
+                *extra,
+                "--db", str(tmp_path / "travel.db"),
+            ],
+            load_seat=lambda path, sid: _seat(),
+            sleep=lambda s: None,
+        )
+        assert code == 2
+        assert capsys.readouterr().err

@@ -1,7 +1,7 @@
 # Speed + Route-Playbook Plan
 
-Status: Step 1 implemented (pure route planner + unit tests); next step is
-splitting calendar scan from offer search.
+Status: Steps 1-2 implemented (pure route planner + split calendar/search
+phases); next step is wiring the MOW→AYT→TLL playbook to the planner.
 Dates: 2026-12-26.
 Related: `docs/NEW_APP_ONBOARDING.md`, `docs/NEXT_WORK_PLAN.md`,
 `docs/decision-memo.md` (C211-C213), accepted PR docs
@@ -48,7 +48,8 @@ adapter loops.
      - search Tutu only those dates
      - keep all month Tutu calendar observations for non-candidate dates and
        mark them no-valid-connection
-   - expected Tutu verification dates: 17 instead of 31 for January 2027
+   - validated candidate count: 18 instead of 31 for January 2027
+     (9 Pegasus flight dates, D ∪ D-1; early estimate said 17)
    - expected fresh build: ~40-42m before OCR optimizations
 
 3. **Negative-route evidence with scope + expiry**
@@ -120,14 +121,31 @@ From accepted PR #176 + measured review, prioritized after correctness:
    - implemented: anchor date propagation (`D`, `D-1`), stale/unknown/
      all-no-service generic fallback, TTL/expiry checks, airport mismatch
      blocking, multi-source availability union, explicit skip provenance
-   - deferred to step 2: wiring adapters and CLI to the planner
-2. **Split calendar scan vs offer search**
-   - add explicit calendar-only phase and explicit date-list search to CLI/tools
+   - deferred to step 3: wiring adapters and CLI to the planner
+2. **Split calendar scan vs offer search — DONE**
+   - `tools/source_calendar_verify.py`:
+     - `--calendar-only` runs only month-level classification, records
+       `no_flight` dates, reports `calendar_days`, and performs zero quote
+       calls (no per-day fallback in this phase)
+     - `--dates YYYY-MM-DD,...` skips calendar scan and searches exact dates
+     - receipts now include `phase`, `search_dates`, `quote_calls`
+   - `tools/tutu_calendar_verify.py`:
+     - `--dates YYYY-MM-DD,...` searches an explicit candidate list, including
+       dates whose calendar observation was unavailable/failed or absent
+     - receipts include `selected_dates`; lightweight `tutu_calendar.py` remains
+       the explicit cheap calendar-only phase
+   - tests cover zero-search calendar-only, exact-date filtering, invalid
+     combinations, and unattached explicit-date searches
+   - benchmark DB projection (Jan 2027 AYT→TLL has 9 flight dates): planner
+     yields 18 first-leg candidates, skipping 13 of 31 Tutu search dates;
+     at measured 2670.8s / 31 dates this saves ~18m40s (~42% of Tutu
+     verification) before OCR changes
 3. **Wire MOW→AYT→TLL playbook**
    - Pegasus anchor calendar first; Tutu candidate dates D/D-1; generic fallback
    - add negative evidence entries for ESB/SAW/Istanbul mismatch with TTL
 4. **Benchmark seat 1 again**
-   - target: 17 Tutu verification dates, fresh build <=~42m without OCR changes
+   - target: 18 Tutu verification dates (validated from benchmark DB; earlier
+     estimate said 17), fresh build <=~44m without OCR changes
 5. **P0/P1 speed batch**
    - Q1/Q2 correctness, paging stop reasons, snapshot reuse, settle crop
 6. **Tiny OCR host benchmark + adoption if parser equality holds**

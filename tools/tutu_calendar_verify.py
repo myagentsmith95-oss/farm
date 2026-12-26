@@ -4,8 +4,11 @@
 Loads the latest Tutu calendar observations for a directed market, searches
 observed dates (or every calendar date with --all), appends search runs and
 offers, links each attempt through calendar_verifications, and refreshes the
-Markdown/CSV calendar with calendar and verified prices. Search-only: never
-logs in, books or pays; always parks the phone Home.
+Markdown/CSV calendar with calendar and verified prices. ``--dates`` searches
+an explicit candidate date list without requiring those dates to be observed
+or calendar-unavailable, which lets a route planner limit expensive searches
+after the cheap calendar phase. Search-only: never logs in, books or pays;
+always parks the phone Home.
 """
 
 from __future__ import annotations
@@ -40,6 +43,13 @@ from tools.tutu_calendar import _slug, export_calendar_files  # noqa: E402
 from tools.tutu_quote import _launch_tutu  # noqa: E402
 
 
+def _parse_explicit_dates(raw: str) -> list[date]:
+    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    if not parts:
+        raise ValueError("--dates needs at least one YYYY-MM-DD date")
+    return sorted({date.fromisoformat(part) for part in parts})
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -69,6 +79,14 @@ def main(
         action="store_true",
         help="retry only dates whose latest verification attempt failed",
     )
+    parser.add_argument(
+        "--dates",
+        default=None,
+        help=(
+            "comma-separated explicit YYYY-MM-DD candidate dates to search "
+            "(cannot combine with --all/--failed-only)"
+        ),
+    )
     parser.add_argument("--retries", type=int, default=1, help="retries per failed date")
     parser.add_argument("--seats-file", default="seats/rig.yaml")
     parser.add_argument("--console", default="http://127.0.0.1:8000")
@@ -82,6 +100,7 @@ def main(
         help="skip Home/drawer launch (Tutu search form already visible)",
     )
     args = parser.parse_args(argv)
+    explicit_dates: list[date] | None = None
     try:
         start = date.fromisoformat(args.start)
         end = date.fromisoformat(args.end)
@@ -89,6 +108,20 @@ def main(
             raise ValueError("--end must not be before --start")
         if args.retries < 0:
             raise ValueError("--retries must not be negative")
+        if args.dates is not None:
+            explicit_dates = _parse_explicit_dates(args.dates)
+            if args.all or args.failed_only:
+                raise ValueError(
+                    "--dates cannot be combined with --all or --failed-only"
+                )
+            outside = [
+                day for day in explicit_dates if not start <= day <= end
+            ]
+            if outside:
+                raise ValueError(
+                    "--dates outside --start/--end: "
+                    + ", ".join(day.isoformat() for day in outside)
+                )
     except ValueError as exc:
         print(f"bad query: {exc}", file=sys.stderr)
         return 2
@@ -150,37 +183,55 @@ def main(
             source="tutu",
             latest_only=True,
         )
-        if not refs:
-            raise RuntimeError(
-                "no calendar observations found for this market/range; "
-                "run tools/tutu_calendar.py first"
-            )
-        if args.failed_only:
-            latest_verifications = store.load_calendar_verifications(
-                origin=origin,
-                destination=destination,
-                date_start=start,
-                date_end=end,
-                source="tutu",
-                latest_only=True,
-            )
-            failed_dates = {
-                item.travel_date
-                for item in latest_verifications
-                if item.status is VerificationStatus.FAILED
-            }
+        refs_by_date = {
+            ref.observation.travel_date: ref for ref in refs
+        }
+        if explicit_dates is not None:
             candidates = [
-                ref
-                for ref in refs
-                if ref.observation.travel_date in failed_dates
+                (
+                    day,
+                    refs_by_date[day].id if day in refs_by_date else None,
+                )
+                for day in explicit_dates
             ]
         else:
+            if not refs:
+                raise RuntimeError(
+                    "no calendar observations found for this market/range; "
+                    "run tools/tutu_calendar.py first"
+                )
+            if args.failed_only:
+                latest_verifications = store.load_calendar_verifications(
+                    origin=origin,
+                    destination=destination,
+                    date_start=start,
+                    date_end=end,
+                    source="tutu",
+                    latest_only=True,
+                )
+                failed_dates = {
+                    item.travel_date
+                    for item in latest_verifications
+                    if item.status is VerificationStatus.FAILED
+                }
+                selected_refs = [
+                    ref
+                    for ref in refs
+                    if ref.observation.travel_date in failed_dates
+                ]
+            else:
+                selected_refs = [
+                    ref
+                    for ref in refs
+                    if args.all or ref.observation.status is ObservationStatus.OBSERVED
+                ]
             candidates = [
-                ref
-                for ref in refs
-                if args.all or ref.observation.status is ObservationStatus.OBSERVED
+                (ref.observation.travel_date, ref.id) for ref in selected_refs
             ]
         summary["dates"] = len(candidates)
+        summary["selected_dates"] = [
+            day.isoformat() for day, _ in candidates
+        ]
         if not candidates:
             if args.failed_only:
                 summary.update(
@@ -233,15 +284,15 @@ def main(
         try:
             if not args.already_open:
                 _launch_tutu(session)
-            for ref in candidates:
+            for day, observation_id in candidates:
                 result = verify_date(
                     store=store,
                     source=source,
-                    observation_id=ref.id,
+                    observation_id=observation_id,
                     source_name="tutu",
                     origin=origin,
                     destination=destination,
-                    travel_date=ref.observation.travel_date,
+                    travel_date=day,
                     retries=args.retries,
                     now=now_fn,
                     recover=lambda: _launch_tutu(session),

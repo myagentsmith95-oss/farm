@@ -344,3 +344,203 @@ def test_source_calendar_verify_falls_back_to_per_day_if_month_scan_fails(
     assert "RuntimeError: calendar month unavailable" in summary["calendar_scan_error"]
     assert summary["statuses"]["verified"] == 2
     assert '"ok": true' in capsys.readouterr().out
+
+
+def test_source_calendar_verify_calendar_only_phase_does_no_quotes(tmp_path, capsys):
+    backend = FakeBackend()
+    recognition = FakeRecognition()
+    source = MonthSource()
+    prepares: list[None] = []
+    db = tmp_path / "travel.db"
+    out_dir = tmp_path / "calendars"
+    code = source_calendar_verify.main(
+        [
+            "--seat", "seat2",
+            "--source", "pegasus",
+            "--origin", "AYT",
+            "--destination", "TLL",
+            "--start", "2027-01-01",
+            "--end", "2027-01-03",
+            "--calendar-only",
+            "--db", str(db),
+            "--out-dir", str(out_dir),
+            "--log", str(tmp_path / "verify.jsonl"),
+            "--session-log", str(tmp_path / "session.jsonl"),
+        ],
+        fetch=lambda url, seat: _view(),
+        open_backend=lambda seat: backend,
+        recognition_factory=lambda: recognition,
+        source_factory=lambda session: source,
+        prepare=lambda session: prepares.append(None),
+        load_seat=lambda path, sid: _seat(),
+        clock=lambda: _NOW,
+        sleep=lambda s: None,
+    )
+    assert code == 0
+    assert source.calls == []
+    assert source.calendar_calls == [
+        (
+            "AYT",
+            "TLL",
+            (date(2027, 1, 1), date(2027, 1, 2), date(2027, 1, 3)),
+        )
+    ]
+    assert len(prepares) == 1
+    assert source.preferences == 1
+    summary = json.loads((tmp_path / "verify.jsonl").read_text().splitlines()[0])
+    assert summary["ok"] is True
+    assert summary["phase"] == "calendar-only"
+    assert summary["calendar_scan"] == "month-level"
+    assert summary["search_dates"] == 0
+    assert summary["quote_calls"] == 0
+    assert summary["calendar_days"] == {
+        "flight": ["2027-01-01"],
+        "no_flight": ["2027-01-02"],
+        "ambiguous": ["2027-01-03"],
+    }
+    assert summary["statuses"] == {
+        "verified": 0,
+        "no_direct_offer": 0,
+        "no_flight": 1,
+        "failed": 0,
+    }
+    with TravelStore(db) as store:
+        verifications = store.load_calendar_verifications(source="pegasus")
+    assert len(verifications) == 1
+    assert verifications[0].travel_date == date(2027, 1, 2)
+    assert verifications[0].status is VerificationStatus.NO_FLIGHT
+    markdown = (
+        out_dir / "pegasus_AYT_TLL_2027-01-01_2027-01-03.md"
+    ).read_text(encoding="utf-8")
+    assert "∅" in markdown
+    assert backend.closed and recognition.closed
+    assert '"ok": true' in capsys.readouterr().out
+
+
+def test_source_calendar_verify_explicit_dates_skips_calendar_scan(tmp_path, capsys):
+    backend = FakeBackend()
+    recognition = FakeRecognition()
+    source = MonthSource()
+    prepares: list[None] = []
+    db = tmp_path / "travel.db"
+    out_dir = tmp_path / "calendars"
+    code = source_calendar_verify.main(
+        [
+            "--seat", "seat2",
+            "--source", "pegasus",
+            "--origin", "AYT",
+            "--destination", "TLL",
+            "--start", "2027-01-01",
+            "--end", "2027-01-03",
+            "--dates", "2027-01-03,2027-01-01",
+            "--db", str(db),
+            "--out-dir", str(out_dir),
+            "--log", str(tmp_path / "verify.jsonl"),
+            "--session-log", str(tmp_path / "session.jsonl"),
+        ],
+        fetch=lambda url, seat: _view(),
+        open_backend=lambda seat: backend,
+        recognition_factory=lambda: recognition,
+        source_factory=lambda session: source,
+        prepare=lambda session: prepares.append(None),
+        load_seat=lambda path, sid: _seat(),
+        clock=lambda: _NOW,
+        sleep=lambda s: None,
+    )
+    assert code == 0
+    assert source.calendar_calls == []
+    assert source.calls == [date(2027, 1, 1), date(2027, 1, 3)]
+    assert len(prepares) == 1
+    summary = json.loads((tmp_path / "verify.jsonl").read_text().splitlines()[0])
+    assert summary["ok"] is True
+    assert summary["phase"] == "search-only"
+    assert summary["calendar_scan"] == "skipped (explicit --dates)"
+    assert summary["dates"] == 3
+    assert summary["search_dates"] == 2
+    assert summary["quote_calls"] == 2
+    assert summary["statuses"] == {
+        "verified": 2,
+        "no_direct_offer": 0,
+        "no_flight": 0,
+        "failed": 0,
+    }
+    with TravelStore(db) as store:
+        verifications = store.load_calendar_verifications(
+            source="pegasus", latest_only=True
+        )
+    assert [item.travel_date for item in verifications] == [
+        date(2027, 1, 1),
+        date(2027, 1, 3),
+    ]
+
+
+def test_source_calendar_verify_rejects_bad_phase_arguments(tmp_path, capsys):
+    code = source_calendar_verify.main(
+        [
+            "--seat", "seat2",
+            "--source", "pegasus",
+            "--origin", "AYT",
+            "--destination", "TLL",
+            "--start", "2027-01-01",
+            "--end", "2027-01-03",
+            "--calendar-only",
+            "--dates", "2027-01-01",
+            "--db", str(tmp_path / "travel.db"),
+        ],
+        load_seat=lambda path, sid: _seat(),
+    )
+    assert code == 2
+    assert "cannot be combined" in capsys.readouterr().err
+
+    code = source_calendar_verify.main(
+        [
+            "--seat", "seat2",
+            "--source", "pegasus",
+            "--origin", "AYT",
+            "--destination", "TLL",
+            "--start", "2027-01-01",
+            "--end", "2027-01-03",
+            "--dates", "2027-01-04",
+            "--db", str(tmp_path / "travel.db"),
+        ],
+        load_seat=lambda path, sid: _seat(),
+    )
+    assert code == 2
+    assert "outside --start/--end" in capsys.readouterr().err
+
+
+def test_source_calendar_verify_calendar_only_requires_calendar_capability(
+    tmp_path, capsys
+):
+    backend = FakeBackend()
+    recognition = FakeRecognition()
+    source = FakeSource()
+    code = source_calendar_verify.main(
+        [
+            "--seat", "seat2",
+            "--source", "wizzair",
+            "--origin", "WAW",
+            "--destination", "TLL",
+            "--start", "2027-01-01",
+            "--end", "2027-01-02",
+            "--calendar-only",
+            "--db", str(tmp_path / "travel.db"),
+            "--out-dir", str(tmp_path / "calendars"),
+            "--log", str(tmp_path / "verify.jsonl"),
+            "--session-log", str(tmp_path / "session.jsonl"),
+        ],
+        fetch=lambda url, seat: _view(),
+        open_backend=lambda seat: backend,
+        recognition_factory=lambda: recognition,
+        source_factory=lambda session: source,
+        prepare=lambda session: None,
+        load_seat=lambda path, sid: _seat(),
+        clock=lambda: _NOW,
+        sleep=lambda s: None,
+    )
+    assert code == 1
+    assert source.calls == []
+    summary = json.loads((tmp_path / "verify.jsonl").read_text().splitlines()[0])
+    assert summary["ok"] is False
+    assert "does not support calendar-only" in summary["error"]
+    assert summary["quote_calls"] == 0
