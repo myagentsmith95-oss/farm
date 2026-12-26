@@ -79,44 +79,46 @@ Tutu skipped dates:
 
 ## Best itinerary per flying date
 
-Ranking policy: total travel time first, then total price. Departure times are local Moscow time (MSK, UTC+3); arrival times are local Tallinn time (EET, UTC+2).
+Ranking policy: total travel time first, then total price. Times are local:
+first leg departs Moscow (MSK, UTC+3) and arrives Antalya (AYT, UTC+3);
+second leg departs Antalya (UTC+3) and arrives Tallinn (EET, UTC+2).
 
-| Departure date/time (MSK) | Arrival date/time (Tallinn) | Travel time | Total price | Layover | Best itinerary | Risks |
-|---|---|---:|---:|---:|---|---|
-| 2027-01-01 15:20 | 2027-01-02 12:40 | 22h20 | 37,582 RUB | 13h45 | VKO→AYT 15:20–19:55 Pegasus → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, long/overnight layover, separate tickets |
-| 2027-01-05 12:10 | 2027-01-06 12:40 | 25h30 | 22,500 RUB | 17h00 | SVO→AYT 12:10–16:40 Southwind → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, carrier change, long/overnight, separate |
-| 2027-01-06 01:50 | 2027-01-06 12:40 | 11h50 | 26,373 RUB | 3h10 | VKO→AYT 01:50–06:30 Unknown carrier → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, carrier change, separate |
-| 2027-01-08 15:20 | 2027-01-09 12:40 | 22h20 | 18,996 RUB | 13h45 | VKO→AYT 15:20–19:55 Pegasus → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, long/overnight, separate |
-| 2027-01-09 01:20 | 2027-01-09 12:40 | 12h20 | 18,210 RUB | 3h45 | VKO→AYT 01:20–05:55 Pegasus → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, separate |
-| 2027-01-12 12:20 | 2027-01-13 12:40 | 25h20 | 11,450 RUB | 16h50 | SVO→AYT 12:20–16:50 Southwind → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, carrier change, long/overnight, separate |
-| 2027-01-13 01:50 | 2027-01-13 12:40 | 11h50 | 11,865 RUB | 3h10 | VKO→AYT 01:50–06:30 Unknown carrier → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, carrier change, separate |
-| 2027-01-15 15:20 | 2027-01-16 12:40 | 22h20 | 15,054 RUB | 13h45 | VKO→AYT 15:20–19:55 Pegasus → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, long/overnight, separate |
-| 2027-01-16 01:20 | 2027-01-16 12:40 | 12h20 | 15,120 RUB | 3h45 | VKO→AYT 01:20–05:55 Pegasus → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, separate |
-| 2027-01-19 10:55 | 2027-01-20 12:40 | 26h45 | 28,310 RUB | 17h10 | SVO→AYT 10:55–16:30 Aeroflot → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, carrier change, long/overnight, separate |
-| 2027-01-20 01:20 | 2027-01-20 12:40 | 12h20 | 17,208 RUB | 3h45 | VKO→AYT 01:20–05:55 Pegasus → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, separate |
-| 2027-01-22 15:20 | 2027-01-23 12:40 | 22h20 | 18,654 RUB | 13h45 | VKO→AYT 15:20–19:55 Pegasus → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, long/overnight, separate |
-| 2027-01-23 01:20 | 2027-01-23 12:40 | 12h20 | 18,720 RUB | 3h45 | VKO→AYT 01:20–05:55 Pegasus → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, separate |
-| 2027-01-26 10:55 | 2027-01-27 12:40 | 26h45 | 56,658 RUB | 17h10 | SVO→AYT 10:55–16:30 Aeroflot → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, carrier change, long/overnight, separate |
-| 2027-01-27 01:20 | 2027-01-27 12:40 | 12h20 | 17,023 RUB | 3h45 | VKO→AYT 01:20–05:55 Pegasus → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, separate |
-| 2027-01-29 15:20 | 2027-01-30 12:40 | 22h20 | 16,854 RUB | 13h45 | VKO→AYT 15:20–19:55 Pegasus → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, long/overnight, separate |
-| 2027-01-30 01:20 | 2027-01-30 12:40 | 12h20 | 17,208 RUB | 3h45 | VKO→AYT 01:20–05:55 Pegasus → AYT→TLL 09:40–12:40 Pegasus | baggage recheck, separate |
+| Leg 1 departure (MSK) | Leg 1 arrival (AYT) | Leg 2 departure (AYT) | Leg 2 arrival (TLL) | Travel time | Total price | Layover | Flights | Risks |
+|---|---|---|---|---:|---:|---:|---|---|
+| 2027-01-01 15:20 | 2027-01-01 19:55 | 2027-01-02 09:40 | 2027-01-02 12:40 | 22h20 | 37,582 RUB | 13h45 | VKO→AYT Pegasus Airlines; AYT→TLL Pegasus Airlines | baggage recheck, long/overnight layover, separate tickets |
+| 2027-01-05 12:10 | 2027-01-05 16:40 | 2027-01-06 09:40 | 2027-01-06 12:40 | 25h30 | 22,500 RUB | 17h00 | SVO→AYT Southwind Airlines; AYT→TLL Pegasus Airlines | baggage recheck, carrier change, long/overnight, separate |
+| 2027-01-06 01:50 | 2027-01-06 06:30 | 2027-01-06 09:40 | 2027-01-06 12:40 | 11h50 | 26,373 RUB | 3h10 | VKO→AYT Unknown carrier; AYT→TLL Pegasus Airlines | baggage recheck, carrier change, separate |
+| 2027-01-08 15:20 | 2027-01-08 19:55 | 2027-01-09 09:40 | 2027-01-09 12:40 | 22h20 | 18,996 RUB | 13h45 | VKO→AYT Pegasus Airlines; AYT→TLL Pegasus Airlines | baggage recheck, long/overnight, separate |
+| 2027-01-09 01:20 | 2027-01-09 05:55 | 2027-01-09 09:40 | 2027-01-09 12:40 | 12h20 | 18,210 RUB | 3h45 | VKO→AYT Pegasus Airlines; AYT→TLL Pegasus Airlines | baggage recheck, separate |
+| 2027-01-12 12:20 | 2027-01-12 16:50 | 2027-01-13 09:40 | 2027-01-13 12:40 | 25h20 | 11,450 RUB | 16h50 | SVO→AYT Southwind Airlines; AYT→TLL Pegasus Airlines | baggage recheck, carrier change, long/overnight, separate |
+| 2027-01-13 01:50 | 2027-01-13 06:30 | 2027-01-13 09:40 | 2027-01-13 12:40 | 11h50 | 11,865 RUB | 3h10 | VKO→AYT Unknown carrier; AYT→TLL Pegasus Airlines | baggage recheck, carrier change, separate |
+| 2027-01-15 15:20 | 2027-01-15 19:55 | 2027-01-16 09:40 | 2027-01-16 12:40 | 22h20 | 15,054 RUB | 13h45 | VKO→AYT Pegasus Airlines; AYT→TLL Pegasus Airlines | baggage recheck, long/overnight, separate |
+| 2027-01-16 01:20 | 2027-01-16 05:55 | 2027-01-16 09:40 | 2027-01-16 12:40 | 12h20 | 15,120 RUB | 3h45 | VKO→AYT Pegasus Airlines; AYT→TLL Pegasus Airlines | baggage recheck, separate |
+| 2027-01-19 10:55 | 2027-01-19 16:30 | 2027-01-20 09:40 | 2027-01-20 12:40 | 26h45 | 28,310 RUB | 17h10 | SVO→AYT Aeroflot; AYT→TLL Pegasus Airlines | baggage recheck, carrier change, long/overnight, separate |
+| 2027-01-20 01:20 | 2027-01-20 05:55 | 2027-01-20 09:40 | 2027-01-20 12:40 | 12h20 | 17,208 RUB | 3h45 | VKO→AYT Pegasus Airlines; AYT→TLL Pegasus Airlines | baggage recheck, separate |
+| 2027-01-22 15:20 | 2027-01-22 19:55 | 2027-01-23 09:40 | 2027-01-23 12:40 | 22h20 | 18,654 RUB | 13h45 | VKO→AYT Pegasus Airlines; AYT→TLL Pegasus Airlines | baggage recheck, long/overnight, separate |
+| 2027-01-23 01:20 | 2027-01-23 05:55 | 2027-01-23 09:40 | 2027-01-23 12:40 | 12h20 | 18,720 RUB | 3h45 | VKO→AYT Pegasus Airlines; AYT→TLL Pegasus Airlines | baggage recheck, separate |
+| 2027-01-26 10:55 | 2027-01-26 16:30 | 2027-01-27 09:40 | 2027-01-27 12:40 | 26h45 | 56,658 RUB | 17h10 | SVO→AYT Aeroflot; AYT→TLL Pegasus Airlines | baggage recheck, carrier change, long/overnight, separate |
+| 2027-01-27 01:20 | 2027-01-27 05:55 | 2027-01-27 09:40 | 2027-01-27 12:40 | 12h20 | 17,023 RUB | 3h45 | VKO→AYT Pegasus Airlines; AYT→TLL Pegasus Airlines | baggage recheck, separate |
+| 2027-01-29 15:20 | 2027-01-29 19:55 | 2027-01-30 09:40 | 2027-01-30 12:40 | 22h20 | 16,854 RUB | 13h45 | VKO→AYT Pegasus Airlines; AYT→TLL Pegasus Airlines | baggage recheck, long/overnight, separate |
+| 2027-01-30 01:20 | 2027-01-30 05:55 | 2027-01-30 09:40 | 2027-01-30 12:40 | 12h20 | 17,208 RUB | 3h45 | VKO→AYT Pegasus Airlines; AYT→TLL Pegasus Airlines | baggage recheck, separate |
 
 ## Cheapest alternative per date (where different from best-ranked)
 
 All cheapest alternatives below are the same 30h40 route:
 `VKO→AYT 07:00–12:10 Pobeda → AYT→TLL 09:40–12:40 Pegasus`, layover 21h30.
 
-| Departure date (MSK) | Arrival date (Tallinn) | Cheapest price | Travel time | Best-ranked price |
-|---|---|---:|---:|---:|
-| 2027-01-01 07:00 | 2027-01-02 12:40 | 30,205 RUB | 30h40 | 37,582 RUB |
-| 2027-01-05 07:00 | 2027-01-06 12:40 | 22,000 RUB | 30h40 | 22,500 RUB |
-| 2027-01-08 07:00 | 2027-01-09 12:40 | 13,775 RUB | 30h40 | 18,996 RUB |
-| 2027-01-12 07:00 | 2027-01-13 12:40 | 10,565 RUB | 30h40 | 11,450 RUB |
-| 2027-01-15 07:00 | 2027-01-16 12:40 | 10,565 RUB | 30h40 | 15,054 RUB |
-| 2027-01-19 07:00 | 2027-01-20 12:40 | 12,365 RUB | 30h40 | 28,310 RUB |
-| 2027-01-22 07:00 | 2027-01-23 12:40 | 15,575 RUB | 30h40 | 18,654 RUB |
-| 2027-01-26 07:00 | 2027-01-27 12:40 | 12,468 RUB | 30h40 | 56,658 RUB |
-| 2027-01-29 07:00 | 2027-01-30 12:40 | 12,365 RUB | 30h40 | 16,854 RUB |
+| Leg 1 departure (MSK) | Leg 1 arrival (AYT) | Leg 2 departure (AYT) | Leg 2 arrival (TLL) | Cheapest price | Travel time | Best-ranked price |
+|---|---|---|---|---:|---:|---:|
+| 2027-01-01 07:00 | 2027-01-01 12:10 | 2027-01-02 09:40 | 2027-01-02 12:40 | 30,205 RUB | 30h40 | 37,582 RUB |
+| 2027-01-05 07:00 | 2027-01-05 12:10 | 2027-01-06 09:40 | 2027-01-06 12:40 | 22,000 RUB | 30h40 | 22,500 RUB |
+| 2027-01-08 07:00 | 2027-01-08 12:10 | 2027-01-09 09:40 | 2027-01-09 12:40 | 13,775 RUB | 30h40 | 18,996 RUB |
+| 2027-01-12 07:00 | 2027-01-12 12:10 | 2027-01-13 09:40 | 2027-01-13 12:40 | 10,565 RUB | 30h40 | 11,450 RUB |
+| 2027-01-15 07:00 | 2027-01-15 12:10 | 2027-01-16 09:40 | 2027-01-16 12:40 | 10,565 RUB | 30h40 | 15,054 RUB |
+| 2027-01-19 07:00 | 2027-01-19 12:10 | 2027-01-20 09:40 | 2027-01-20 12:40 | 12,365 RUB | 30h40 | 28,310 RUB |
+| 2027-01-22 07:00 | 2027-01-22 12:10 | 2027-01-23 09:40 | 2027-01-23 12:40 | 15,575 RUB | 30h40 | 18,654 RUB |
+| 2027-01-26 07:00 | 2027-01-26 12:10 | 2027-01-27 09:40 | 2027-01-27 12:40 | 12,468 RUB | 30h40 | 56,658 RUB |
+| 2027-01-29 07:00 | 2027-01-29 12:10 | 2027-01-30 09:40 | 2027-01-30 12:40 | 12,365 RUB | 30h40 | 16,854 RUB |
 
 ## No-connection dates
 
