@@ -77,6 +77,20 @@ Tutu skipped dates:
 - 17 viable departure dates, 47 ranked itineraries total.
 - All itineraries are **Moscow → Antalya (AYT) → Tallinn (TLL)**; second leg observed as Pegasus `AYT→TLL 09:40–12:40`.
 
+### Jan 12 price history note (older screenshot showed 9,010 RUB)
+
+The older Dec 25 screenshot showing **9,010 RUB** for departure Jan 12 is mathematically consistent with older prices:
+- Pobeda `VKO→AYT 07:00–12:10`: **4,870 RUB**
+- Pegasus `AYT→TLL 09:40–12:40`: **46 EUR × 90 = 4,140 RUB**
+- Total: **9,010 RUB**, travel 30h40, layover 21h30.
+
+Later live observations on Dec 26:
+- 09:56 UTC production check: Pobeda **4,840 RUB** + Pegasus **4,140 RUB** = **8,980 RUB**.
+- 16:44 UTC orchestrated benchmark run: Pobeda **6,425 RUB** + Pegasus **4,140 RUB** = **10,565 RUB**.
+- The report's Jan 12 best-ranked itinerary is the faster 25h20 Southwind option: 7,310 RUB + 4,140 RUB = **11,450 RUB**.
+
+So the Jan 12 difference is a **live Tutu fare change on the Pobeda first leg**, not a lookup/ranking bug. The screenshot also comes from the older 9-viable-date report before full direct-offer pagination expanded the Jan calendar to 17 viable dates.
+
 ## Best itinerary per flying date
 
 Ranking policy: total travel time first, then total price. Times are local:
