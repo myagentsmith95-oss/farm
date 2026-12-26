@@ -85,6 +85,26 @@ def _session(screens, *, forbidden=(), receipt_path=None, ocr_model="ru", perfor
     return session, recognition, performer, sleeps
 
 
+def test_capture_view_fetches_without_ocr():
+    calls = 0
+
+    def fetch():
+        nonlocal calls
+        calls += 1
+        return _view(captured_ns=calls)
+
+    recognition = FakeRecognition([[_det("Continue")]])
+    session = AppSession(
+        fetch_frame=fetch,
+        recognition=recognition,
+        ocr_model="ru",
+    )
+    view = session.capture_view()
+    assert view.captured_ns == 1
+    assert recognition.calls == []
+    assert calls == 1
+
+
 def test_snapshot_runs_full_ocr_with_session_model():
     session, recognition, _, _ = _session([[_det("Откуда"), _det("Москва")]])
     snap = session.snapshot()

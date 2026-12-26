@@ -13,17 +13,22 @@ Navigation and tapping stay in pegasus_flow.py.
 from __future__ import annotations
 
 import calendar as month_calendar
-import math
 import re
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 
-import numpy as np
-
 from farm.apps.calendar_viewport import CalendarContent, CalendarViewport
 from farm.apps.geometry import detection_center_y
 from farm.apps.session import ScreenSnapshot
+from farm.vision.pixels import (
+    bgr_chroma,
+    box_pixel_bounds,
+    color_ink_stats,
+    crop_bounds,
+    gray_ink_stats,
+    median_bgr,
+)
 from farm.vision.recognition import Detection
 
 _EN_MONTHS: dict[str, int] = {
@@ -142,10 +147,6 @@ def _calendar_day_number(text: str) -> int | None:
     if match is None:
         return None
     return int(match.group(1))
-
-
-def _clip(value: int, low: int, high: int) -> int:
-    return max(low, min(high, value))
 
 
 class PegasusCalendarSnapshot:
@@ -468,13 +469,16 @@ class PegasusCalendarSnapshot:
         day_cx = _center_x(day_det)
         day_cy = detection_center_y(day_det)
         x_tolerance = 0.06 * crop_w
-        x0 = _clip(math.floor(day_cx - x_tolerance), 0, image_w)
-        x1 = _clip(math.ceil(day_cx + x_tolerance), 0, image_w)
-        y0 = _clip(math.floor(day_cy + 0.008 * height), 0, image_h)
-        y1 = _clip(math.ceil(day_cy + 0.045 * height), 0, image_h)
-        if x1 <= x0 or y1 <= y0:
-            return None
-        return x0, y0, x1, y1
+        return box_pixel_bounds(
+            (
+                day_cx - x_tolerance,
+                day_cy + 0.008 * height,
+                2.0 * x_tolerance,
+                0.037 * height,
+            ),
+            image_width=image_w,
+            image_height=image_h,
+        )
 
     def _measure_boldness(
         self, day_det: Detection
@@ -482,16 +486,18 @@ class PegasusCalendarSnapshot:
         if not _frame_has_view_pixels(self.snapshot):
             return False, None, None
         image_h, image_w = self.snapshot.frame.bgr.shape[:2]
-        x, y, w, h = day_det.box
-        x0 = _clip(math.floor(x - 4), 0, image_w)
-        x1 = _clip(math.ceil(x + w + 4), 0, image_w)
-        y0 = _clip(math.floor(y - 3), 0, image_h)
-        y1 = _clip(math.ceil(y + h + 3), 0, image_h)
-        if x1 <= x0 or y1 <= y0:
+        bounds = box_pixel_bounds(
+            day_det.box,
+            image_width=image_w,
+            image_height=image_h,
+            pad_x=4.0,
+            pad_y=3.0,
+        )
+        if bounds is None:
             return False, None, None
-        crop_bgr = self.snapshot.frame.bgr[y0:y1, x0:x1]
-        bg_bgr = np.median(crop_bgr.reshape(-1, 3), axis=0)
-        chroma = float(bg_bgr.max() - bg_bgr.min())
+        crop_bgr = crop_bounds(self.snapshot.frame.bgr, bounds)
+        bg_bgr = median_bgr(crop_bgr)
+        chroma = bgr_chroma(bg_bgr)
         selected = (
             chroma >= 60.0
             and float(bg_bgr[2]) >= 180.0
@@ -500,18 +506,10 @@ class PegasusCalendarSnapshot:
         )
         if selected:
             return True, None, None
-        gray = self.snapshot.frame.gray[y0:y1, x0:x1]
-        background = float(np.percentile(gray, 90))
-        if background < 100.0:
+        gray = crop_bounds(self.snapshot.frame.gray, bounds)
+        background, ink_count, ratio = gray_ink_stats(gray)
+        if background < 100.0 or ink_count < 8:
             return False, None, None
-        ink = gray < background - 35.0
-        ink_count = int(np.count_nonzero(ink))
-        if ink_count < 8:
-            return False, None, None
-        very_dark_count = int(
-            np.count_nonzero(gray < background * 0.38)
-        )
-        ratio = very_dark_count / ink_count
         if ratio >= _BOLD_RATIO_HIGH:
             bold: bool | None = True
         elif ratio <= _BOLD_RATIO_LOW:
@@ -526,19 +524,12 @@ class PegasusCalendarSnapshot:
         bounds = self._price_pixel_bounds(day_det)
         if bounds is None:
             return None, None
-        x0, y0, x1, y1 = bounds
-        crop = self.snapshot.frame.bgr[y0:y1, x0:x1]
+        crop = crop_bounds(self.snapshot.frame.bgr, bounds)
         if crop.size == 0:
             return None, None
-        background = np.median(crop.reshape(-1, 3), axis=0)
-        diff = np.linalg.norm(
-            crop.astype(np.float32)
-            - background.astype(np.float32),
-            axis=2,
+        ink_pixels, ratio = color_ink_stats(
+            crop, threshold=_PRICE_INK_THRESHOLD
         )
-        ink_pixels = int(np.count_nonzero(diff > _PRICE_INK_THRESHOLD))
-        area = float(crop.shape[0] * crop.shape[1])
-        ratio = ink_pixels / area if area else 0.0
         return ratio >= _PRICE_INK_MIN_RATIO, ink_pixels
 
     @staticmethod

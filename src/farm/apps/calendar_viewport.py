@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from farm.apps.motion import swipe_with_progress
 from farm.apps.session import AppSession, ScreenSnapshot, ScreenTimeoutError
 
 
@@ -146,14 +147,23 @@ def scroll_calendar_content(
         start_y = center_display - half
         end_y = center_display + half
     x = display_w / 2.0
-    session.swipe_display(
-        x,
+    primary = (x, float(start_y), x, float(end_y))
+    alternate = (
+        display_w * 0.35,
         float(start_y),
-        x,
+        display_w * 0.35,
         float(end_y),
-        duration_ms=duration_ms,
-        settle_s=1.0,
     )
+    progress = swipe_with_progress(
+        session,
+        (primary, alternate),
+        duration_ms=duration_ms,
+        settle_s=0.3,
+        movement_threshold=0.3,
+        guard_snapshot=snapshot,
+    )
+    if not progress.moved:
+        raise CalendarViewportError("calendar swipe did not move the screen")
 
 
 def _settle(session: AppSession) -> None:

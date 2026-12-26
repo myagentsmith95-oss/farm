@@ -213,6 +213,14 @@ class AppSession:
         with self._receipt_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
+    def capture_view(self) -> FrameView:
+        """Fetch the current frame without OCR or mutating snapshot state.
+
+        Used for cheap movement/settle measurements; guarded input still
+        requires a full-frame snapshot for forbidden-screen checks.
+        """
+        return self._fetch_frame()
+
     def snapshot(
         self,
         *,
