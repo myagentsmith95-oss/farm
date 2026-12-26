@@ -1,6 +1,7 @@
 # Speed + Route-Playbook Plan
 
-Status: design/implementation plan. No code changes yet.
+Status: Step 1 implemented (pure route planner + unit tests); next step is
+splitting calendar scan from offer search.
 Dates: 2026-12-26.
 Related: `docs/NEW_APP_ONBOARDING.md`, `docs/NEXT_WORK_PLAN.md`,
 `docs/decision-memo.md` (C211-C213), accepted PR docs
@@ -114,11 +115,12 @@ From accepted PR #176 + measured review, prioritized after correctness:
 
 ## Starting implementation order
 
-1. **Pure planner foundation (no phone needed)**
-   - add `src/farm/travel/route_plan.py` with RoutePlaybook,
-     LegSpec/date propagation, SearchTask, SkipDecision, PlanResult
-   - unit tests for D/D-1 propagation, unknown/stale fallback, airport mismatch,
-     multi-provider union, TTL expiry
+1. **Pure planner foundation (no phone needed) — DONE**
+   - `src/farm/travel/route_plan.py`, `tests/travel/test_route_plan.py`
+   - implemented: anchor date propagation (`D`, `D-1`), stale/unknown/
+     all-no-service generic fallback, TTL/expiry checks, airport mismatch
+     blocking, multi-source availability union, explicit skip provenance
+   - deferred to step 2: wiring adapters and CLI to the planner
 2. **Split calendar scan vs offer search**
    - add explicit calendar-only phase and explicit date-list search to CLI/tools
 3. **Wire MOW→AYT→TLL playbook**
