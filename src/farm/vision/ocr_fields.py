@@ -34,13 +34,30 @@ _MONTH_ALTERNATION = "|".join(
 _DAY_MONTH_RE = re.compile(
     rf"(?<!\d)(\d{{1,2}})\s*({_MONTH_ALTERNATION})"
 )
+_CYRILLIC_HOMOGLYPHS = str.maketrans(
+    {
+        "a": "а",
+        "b": "в",
+        "c": "с",
+        "e": "е",
+        "h": "н",
+        "k": "к",
+        "m": "м",
+        "o": "о",
+        "p": "р",
+        "t": "т",
+        "x": "х",
+        "y": "у",
+    }
+)
 
 
 def extract_day_month(texts: Iterable[str]) -> set[tuple[int, int]]:
     """Extract OCR day/month tokens such as ``10 янв`` from text."""
     tokens: set[tuple[int, int]] = set()
     for text in texts:
-        for match in _DAY_MONTH_RE.finditer(text.casefold()):
+        normalized = text.casefold().translate(_CYRILLIC_HOMOGLYPHS)
+        for match in _DAY_MONTH_RE.finditer(normalized):
             month = RUSSIAN_MONTH_ABBREVIATIONS.get(match.group(2))
             if month is not None:
                 tokens.add((int(match.group(1)), month))

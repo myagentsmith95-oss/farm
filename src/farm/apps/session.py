@@ -264,10 +264,14 @@ class AppSession:
         *,
         ocr_model: str | None = None,
     ) -> tuple[Detection, ...]:
-        """Read one phone-display ROI without using it as an action guard."""
-        return self.snapshot(
-            display_region=display_region, ocr_model=ocr_model
-        ).detections
+        """Read one phone-display ROI without replacing the guard snapshot."""
+        previous = self._last_snapshot
+        try:
+            return self.snapshot(
+                display_region=display_region, ocr_model=ocr_model
+            ).detections
+        finally:
+            self._last_snapshot = previous
 
     def _find(
         self, snapshot: ScreenSnapshot, anchor: Target | str

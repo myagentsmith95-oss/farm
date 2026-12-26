@@ -22,6 +22,7 @@ def test_extract_day_month_handles_ocr_date_variants():
         (1, 1),
     }
     assert extract_day_month(["31 дек. 2027"]) == {(31, 12)}
+    assert extract_day_month(["31 яHв, BC"]) == {(31, 1)}
 
 
 def test_low_confidence_filters_by_threshold():

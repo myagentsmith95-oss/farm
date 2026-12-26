@@ -644,6 +644,26 @@ class _RetryDateSession(FakeTutuSession):
         return super().tap_text(query, **kwargs)
 
 
+class _RoiFormSession(FakeTutuSession):
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.roi_text = text
+
+    def read_display_region(self, region, **kwargs):
+        del region, kwargs
+        return (_det(self.roi_text),)
+
+
+def test_tutu_form_date_prefers_targeted_date_field_roi_over_promo_token():
+    session = _RoiFormSession("31 янв, вс")
+    source = TutuQuoteSource(session, clock=lambda: _NOW)
+    snap = _snap([_det("от 7975₽ 30 янв 1")])
+    assert source._form_shows_date(snap, date(2027, 1, 31)) is True
+    wrong = _RoiFormSession("30 янв, сб")
+    wrong_source = TutuQuoteSource(wrong, clock=lambda: _NOW)
+    assert wrong_source._form_shows_date(snap, date(2027, 1, 31)) is False
+
+
 def test_tutu_date_selection_retries_when_form_date_does_not_change():
     session = _RetryDateSession(succeed=True)
     source = TutuQuoteSource(session, clock=lambda: _NOW)
@@ -675,6 +695,40 @@ def test_tutu_source_activates_and_verifies_direct_filter():
     assert ("tap_detection", "Прямой") in session.actions
     assert source._direct_filter_active(session.snapshot())
     assert batch.coverage.notes[1].startswith("direct_filter=active")
+
+
+class _NoChipSession(FakeTutuSession):
+    def _snapshot(self):
+        snap = super()._snapshot()
+        if self.state == "results":
+            return ScreenSnapshot(
+                view=snap.view,
+                frame=snap.frame,
+                detections=tuple(
+                    det
+                    for det in snap.detections
+                    if not (
+                        det.text == "Прямой"
+                        and det.box[1] < 240
+                    )
+                ),
+            )
+        return snap
+
+
+def test_tutu_missing_direct_chip_falls_back_to_local_filter_without_failure():
+    session = _NoChipSession()
+    source = TutuQuoteSource(session, clock=lambda: _NOW)
+    query = LegQuery(
+        "MOW",
+        "AYT",
+        DateRange(date(2027, 2, 11), date(2027, 2, 11)),
+        direct_only=True,
+    )
+    batch = source.quotes(query)
+    assert len(batch.offers) == 1
+    assert all(offer.stops == 0 for offer in batch.offers)
+    assert batch.coverage.notes[1].startswith("direct_filter=unavailable; pages_scanned=1")
 
 
 def test_tutu_live_direct_filter_fixtures_show_inactive_and_active_states():

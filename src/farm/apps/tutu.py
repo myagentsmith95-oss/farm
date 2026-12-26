@@ -29,6 +29,12 @@ from farm.apps.tutu_results import (
 from farm.travel.filters import filter_offers
 from farm.travel.model import Airport, Cabin, Coverage, LegOffer, LegQuery, QuoteBatch
 from farm.vision.ocr_fields import extract_day_month
+from farm.vision.pixels import (
+    bgr_chroma,
+    box_pixel_bounds,
+    crop_bounds,
+    median_bgr,
+)
 from farm.vision.recognition import Detection
 
 # Never interact with fare/payment screens. Callers pass these as the
@@ -319,15 +325,34 @@ class TutuQuoteSource:
             direction = "up" if target_key > nearest else "down"
         self._scroll_date_picker(direction, guard_snapshot=snapshot)
 
-    @staticmethod
-    def _form_shows_date(snapshot: ScreenSnapshot, day: date) -> bool:
-        if (day.day, day.month) in extract_day_month(snapshot.texts):
-            return True
+    def _form_shows_date(self, snapshot: ScreenSnapshot, day: date) -> bool:
         pattern = re.compile(
             rf"(?<!\d)0?{day.day}\s*[./-]\s*0?{day.month}"
             rf"(?:\s*[./-]\s*\d{{2,4}})?(?!\d)"
         )
-        return any(pattern.search(text) for text in snapshot.texts)
+
+        def matches(texts: tuple[str, ...]) -> bool:
+            if (day.day, day.month) in extract_day_month(texts):
+                return True
+            return any(pattern.search(text) for text in texts)
+
+        reader = getattr(self._session, "read_display_region", None)
+        if callable(reader):
+            try:
+                detections = reader((0.03, 0.44, 0.60, 0.65))
+            except Exception:  # noqa: BLE001 - fallback to full snapshot OCR
+                detections = ()
+            roi_texts = tuple(
+                det.text for det in detections if det.text
+            )
+            if roi_texts:
+                if matches(roi_texts):
+                    return True
+                if extract_day_month(roi_texts) or any(
+                    pattern.search(text) for text in roi_texts
+                ):
+                    return False
+        return matches(snapshot.texts)
 
     def _select_date(
         self, day: date, *, snapshot: ScreenSnapshot
@@ -506,6 +531,23 @@ class TutuQuoteSource:
         if chip is None:
             return False
         view = snapshot.view
+        bgr = snapshot.frame.bgr
+        if bgr.ndim == 3 and bgr.shape[:2] == (view.height, view.width):
+            bounds = box_pixel_bounds(
+                chip.box,
+                image_width=view.width,
+                image_height=view.height,
+                pad_x=4.0,
+                pad_y=2.0,
+            )
+            if bounds is not None:
+                med = median_bgr(crop_bounds(bgr, bounds))
+                chroma = bgr_chroma(med)
+                # Active Tutu chip uses a magenta background; inactive is white.
+                if chroma >= 60.0 and float(med[1]) < 180.0:
+                    return True
+                if float(med.min()) >= 200.0 and chroma < 30.0:
+                    return False
         area = view.area or (0, 0, view.width - 1, view.height - 1)
         crop_w = max(1.0, float(area[2] - area[0] + 1))
         chip_cx, chip_cy = chip.center
@@ -524,12 +566,16 @@ class TutuQuoteSource:
                 return True
         return False
 
-    def _ensure_direct_filter(self, snapshot: ScreenSnapshot) -> ScreenSnapshot:
+    def _ensure_direct_filter(
+        self, snapshot: ScreenSnapshot
+    ) -> tuple[ScreenSnapshot, bool]:
         if self._direct_filter_active(snapshot):
-            return snapshot
+            return snapshot, True
         chip = self._top_direct_chip(snapshot)
         if chip is None:
-            raise TutuAutomationError("Tutu direct filter chip is not visible")
+            # Some markets/dates have no direct chip at all (no direct
+            # results). Caller still filters the visible page locally.
+            return snapshot, False
         self._session.tap_detection(chip, snapshot, settle_s=1.0)
         self._settle_results()
         snapshot = self._session.snapshot()
@@ -539,7 +585,7 @@ class TutuQuoteSource:
             snapshot = self._session.snapshot()
         if not self._direct_filter_active(snapshot):
             raise TutuAutomationError("Tutu direct filter did not activate")
-        return snapshot
+        return snapshot, True
 
     def _results_match_day(
         self,
@@ -694,6 +740,7 @@ class TutuQuoteSource:
         offers: tuple[LegOffer, ...] = ()
         snapshot: ScreenSnapshot | None = None
         retrieved_at = self._now()
+        direct_filter = "not_requested"
         for reselect in range(2):
             form_snapshot = self._select_date(day, snapshot=form_snapshot)
             label = _search_label(form_snapshot)
@@ -705,8 +752,12 @@ class TutuQuoteSource:
             snapshot = self._session.wait_for(
                 "Фильтры", timeout_s=_WAIT_S, settle_first=True
             )
+            direct_filter = "not_requested"
             if query.direct_only:
-                snapshot = self._ensure_direct_filter(snapshot)
+                snapshot, filter_available = self._ensure_direct_filter(
+                    snapshot
+                )
+                direct_filter = "active" if filter_available else "unavailable"
             snapshot, offers, matched, retrieved_at = (
                 self._wait_for_matching_results(
                     snapshot,
@@ -716,9 +767,9 @@ class TutuQuoteSource:
                     destination_place=destination_place,
                 )
             )
-            if matched and offers:
+            if isinstance(snapshot, ScreenSnapshot) and matched and offers:
                 break
-            if matched and not offers:
+            if isinstance(snapshot, ScreenSnapshot) and matched and not offers:
                 raise TutuAutomationError(
                     "no flight cards parsed from Tutu results"
                 )
@@ -729,14 +780,21 @@ class TutuQuoteSource:
                     break
         if not offers or snapshot is None:
             raise TutuAutomationError("no flight cards parsed from Tutu results")
-        all_offers, pages, truncated = self._collect_result_pages(
-            snapshot,
-            offers,
-            query=query,
-            day=day,
-            origin_place=origin_place,
-            destination_place=destination_place,
-        )
+        if direct_filter == "unavailable":
+            # No direct-filter chip means there are no direct results on this
+            # screen; keep only locally verified direct cards from page 1.
+            all_offers = tuple(offers)
+            pages = 1
+            truncated = False
+        else:
+            all_offers, pages, truncated = self._collect_result_pages(
+                snapshot,
+                offers,
+                query=query,
+                day=day,
+                origin_place=origin_place,
+                destination_place=destination_place,
+            )
         exact_offers = filter_offers(all_offers, query)
         return QuoteBatch(
             source=self.name,
@@ -749,7 +807,7 @@ class TutuQuoteSource:
                     "TutuQuoteSource MVP: single day per call; visible result cards "
                     "after bounded scrolling; exact constraints applied locally to "
                     "parsed cards",
-                    f"direct_filter={'active' if query.direct_only else 'not_requested'}; "
+                    f"direct_filter={direct_filter}; "
                     f"pages_scanned={pages}; truncated={truncated}",
                 ),
                 filters_approximate=True,

@@ -120,6 +120,16 @@ def test_snapshot_runs_full_ocr_with_session_model():
     assert snap.matching_text("откуда").text == "Откуда"
 
 
+def test_read_display_region_preserves_latest_full_guard_snapshot():
+    session, _, performer, _ = _session([[_det("Continue")]])
+    snap = session.snapshot()
+    roi = session.read_display_region((0.2, 0.2, 0.8, 0.8))
+    assert [d.text for d in roi] == ["Continue"]
+    # The pre-ROI full snapshot is still the latest action guard.
+    session.tap_text("Continue", exact=True, snapshot=snap, settle_s=0)
+    assert len(performer.actions) == 1
+
+
 def test_wait_for_polls_until_anchor_appears():
     session, _, _, sleeps = _session([[], [_det("Продолжить")]])
     snap = session.wait_for("Продолжить", timeout_s=1.0, poll_s=0.25)
