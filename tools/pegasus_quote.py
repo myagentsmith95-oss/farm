@@ -121,6 +121,22 @@ def _prepare_pegasus(session: AppSession) -> None:
             continue
         snapshot = session.snapshot()
         texts = " ".join(snapshot.texts)
+        if _has(texts, "Allow Pegasus") or (
+            _has(texts, "location?") and _has(texts, "Deny")
+        ):
+            unknown_streak = 0
+            tapped = False
+            for label in ("Deny & don't ask again", "Deny and don't ask again", "Deny"):
+                try:
+                    session.tap_text(
+                        label, exact=True, timeout_s=3.0, settle_s=1.0
+                    )
+                    tapped = True
+                    break
+                except ScreenTimeoutError:
+                    continue
+            if tapped:
+                continue
         if _has(texts, "Departure Flights"):
             unknown_streak = 0
             session.tap_text("←", exact=True, timeout_s=5.0)

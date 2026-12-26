@@ -134,7 +134,7 @@ class RecoverySession:
     def wait_for(self, anchor: object, **kwargs: object) -> ScreenSnapshot:
         self.waits.append(anchor)
         text = getattr(anchor, "query", str(anchor))
-        if text == "SEARCH CHEAP FLIGHTS" and self.state != "form":
+        if "SEARCH CHEAP" in text and self.state != "form":
             raise ScreenTimeoutError("not visible")
         return self.snapshot()
 
@@ -186,6 +186,43 @@ def test_prepare_pegasus_tolerates_slow_splash_before_form():
     pegasus_quote._prepare_pegasus(session)  # type: ignore[arg-type]
     assert session.state == "form"
     assert session.loading_snapshots == 4
+
+
+class PermissionDialogSession(RecoverySession):
+    """Android location permission dialog appears instead of the search form."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.state = "permission"
+
+    def snapshot(self) -> ScreenSnapshot:
+        if self.state == "permission":
+            return _snap(
+                (
+                    "PEGASUS",
+                    "Allow Pegasus to access this device's location?",
+                    "Allow only while using the app",
+                    "Deny & don't ask again",
+                    "Deny",
+                )
+            )
+        return super().snapshot()
+
+    def tap_text(self, query: str, **kwargs: object) -> None:
+        self.actions.append(query)
+        if query == "Deny & don't ask again":
+            self.state = "form"
+        elif query == "Pegasus":
+            self.state = "permission"
+        elif query == "←":
+            self.state = "form"
+
+
+def test_prepare_pegasus_denies_location_permission_dialog():
+    session = PermissionDialogSession()
+    pegasus_quote._prepare_pegasus(session)  # type: ignore[arg-type]
+    assert session.state == "form"
+    assert "Deny & don't ask again" in session.actions
 
 
 def test_pegasus_quote_tool_runs_already_open_and_parks_home(tmp_path, capsys):
