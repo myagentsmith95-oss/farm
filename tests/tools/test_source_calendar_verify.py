@@ -544,3 +544,95 @@ def test_source_calendar_verify_calendar_only_requires_calendar_capability(
     assert summary["ok"] is False
     assert "does not support calendar-only" in summary["error"]
     assert summary["quote_calls"] == 0
+
+
+class AllNoFlightMonthSource(FakeSource):
+    def __init__(self) -> None:
+        super().__init__()
+        self.calendar_calls: list[tuple[str, str, tuple[date, ...]]] = []
+
+    def calendar_day_kinds(self, origin, destination, days):
+        self.calendar_calls.append((origin, destination, tuple(days)))
+        return {day: CalendarDayKind.NO_FLIGHT for day in days}
+
+
+def test_source_calendar_verify_guards_all_no_flight_month_in_calendar_only(
+    tmp_path, capsys
+):
+    source = AllNoFlightMonthSource()
+    code = source_calendar_verify.main(
+        [
+            "--seat", "seat2",
+            "--source", "pegasus",
+            "--origin", "AYT",
+            "--destination", "TLL",
+            "--start", "2027-01-01",
+            "--end", "2027-01-03",
+            "--calendar-only",
+            "--db", str(tmp_path / "travel.db"),
+            "--out-dir", str(tmp_path / "calendars"),
+            "--log", str(tmp_path / "verify.jsonl"),
+            "--session-log", str(tmp_path / "session.jsonl"),
+        ],
+        fetch=lambda url, seat: _view(),
+        open_backend=lambda seat: FakeBackend(),
+        recognition_factory=lambda: FakeRecognition(),
+        source_factory=lambda session: source,
+        prepare=lambda session: None,
+        load_seat=lambda path, sid: _seat(),
+        clock=lambda: _NOW,
+        sleep=lambda s: None,
+    )
+    assert code == 0
+    summary = json.loads((tmp_path / "verify.jsonl").read_text().splitlines()[0])
+    assert summary["calendar_days"] == {
+        "flight": [],
+        "no_flight": [],
+        "ambiguous": ["2027-01-01", "2027-01-02", "2027-01-03"],
+    }
+    assert summary["calendar_scan_guard"] == (
+        "all-no-flight month downgraded to ambiguous"
+    )
+    assert summary["quote_calls"] == 0
+    assert summary["statuses"]["no_flight"] == 0
+    with TravelStore(tmp_path / "travel.db") as store:
+        assert store.load_calendar_verifications(source="pegasus") == []
+    capsys.readouterr()
+
+
+def test_source_calendar_verify_guards_all_no_flight_month_in_full_mode(
+    tmp_path, capsys
+):
+    source = AllNoFlightMonthSource()
+    code = source_calendar_verify.main(
+        [
+            "--seat", "seat2",
+            "--source", "pegasus",
+            "--origin", "AYT",
+            "--destination", "TLL",
+            "--start", "2027-01-01",
+            "--end", "2027-01-02",
+            "--db", str(tmp_path / "travel.db"),
+            "--out-dir", str(tmp_path / "calendars"),
+            "--log", str(tmp_path / "verify.jsonl"),
+            "--session-log", str(tmp_path / "session.jsonl"),
+        ],
+        fetch=lambda url, seat: _view(),
+        open_backend=lambda seat: FakeBackend(),
+        recognition_factory=lambda: FakeRecognition(),
+        source_factory=lambda session: source,
+        prepare=lambda session: None,
+        load_seat=lambda path, sid: _seat(),
+        clock=lambda: _NOW,
+        sleep=lambda s: None,
+    )
+    assert code == 0
+    assert source.calls == [date(2027, 1, 1), date(2027, 1, 2)]
+    summary = json.loads((tmp_path / "verify.jsonl").read_text().splitlines()[0])
+    assert summary["quote_calls"] == 2
+    assert summary["statuses"]["verified"] == 2
+    assert summary["statuses"]["no_flight"] == 0
+    assert summary["calendar_scan_guard"] == (
+        "all-no-flight month downgraded to ambiguous"
+    )
+    capsys.readouterr()

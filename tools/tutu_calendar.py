@@ -304,6 +304,7 @@ def main(
                     "ok": True,
                     "run_id": run_id,
                     "counts": counts,
+                    "observed_at": run.retrieved_at.isoformat(),
                     "csv": str(csv_path),
                     "markdown": str(md_path),
                 }

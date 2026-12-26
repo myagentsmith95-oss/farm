@@ -69,6 +69,18 @@ def _calendar_day_summary(
     return result
 
 
+def _guard_all_no_flight_month(
+    kinds: dict[date, CalendarDayKind], days: Sequence[date]
+) -> tuple[dict[date, CalendarDayKind], bool]:
+    """Never trust an all-no-flight month without at least one flight marker."""
+    if not days or any(kinds.get(day) is CalendarDayKind.FLIGHT for day in days):
+        return kinds, False
+    guarded = dict(kinds)
+    for day in days:
+        guarded[day] = CalendarDayKind.AMBIGUOUS
+    return guarded, True
+
+
 def _no_flight_verification(
     *,
     source: str,
@@ -256,6 +268,7 @@ def main(
         need_prepare = True
         calendar_kinds: dict[date, CalendarDayKind] = {}
         calendar_scan_error: str | None = None
+        calendar_scan_guard: str | None = None
         calendar_scan_mode = (
             "skipped (explicit --dates)"
             if explicit_dates is not None
@@ -286,6 +299,13 @@ def main(
                 calendar_kinds = classify_calendar(
                     origin, destination, all_days
                 )
+                calendar_kinds, guarded = _guard_all_no_flight_month(
+                    calendar_kinds, all_days
+                )
+                if guarded:
+                    calendar_scan_guard = (
+                        "all-no-flight month downgraded to ambiguous"
+                    )
                 calendar_scan_mode = "month-level"
                 for day in all_days:
                     if calendar_kinds.get(day) is CalendarDayKind.NO_FLIGHT:
@@ -319,6 +339,13 @@ def main(
                     calendar_kinds = classify_calendar(
                         origin, destination, all_days
                     )
+                    calendar_kinds, guarded = _guard_all_no_flight_month(
+                        calendar_kinds, all_days
+                    )
+                    if guarded:
+                        calendar_scan_guard = (
+                            "all-no-flight month downgraded to ambiguous"
+                        )
                     calendar_scan_mode = "month-level"
                 except Exception as exc:  # noqa: BLE001 - fall back to per-day
                     calendar_scan_error = f"{type(exc).__name__}: {exc}"
@@ -464,6 +491,8 @@ def main(
                     "quote_calls": quote_calls,
                     "calendar_scan": calendar_scan_mode,
                     "calendar_scan_error": calendar_scan_error,
+                    "calendar_scan_guard": calendar_scan_guard,
+                    "observed_at": now_fn().isoformat(),
                     "csv": str(csv_path),
                     "markdown": str(md_path),
                 }

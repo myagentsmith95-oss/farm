@@ -1,7 +1,8 @@
 # Speed + Route-Playbook Plan
 
-Status: Steps 1-2 implemented (pure route planner + split calendar/search
-phases); next step is wiring the MOW→AYT→TLL playbook to the planner.
+Status: Steps 1-3 implemented (pure route planner, split calendar/search
+phases, generic cross-app orchestrator + MOW→AYT→TLL playbook CLI); next is
+the live seat-1 benchmark and negative-route evidence.
 Dates: 2026-12-26.
 Related: `docs/NEW_APP_ONBOARDING.md`, `docs/NEXT_WORK_PLAN.md`,
 `docs/decision-memo.md` (C211-C213), accepted PR docs
@@ -140,9 +141,22 @@ From accepted PR #176 + measured review, prioritized after correctness:
      yields 18 first-leg candidates, skipping 13 of 31 Tutu search dates;
      at measured 2670.8s / 31 dates this saves ~18m40s (~42% of Tutu
      verification) before OCR changes
-3. **Wire MOW→AYT→TLL playbook**
-   - Pegasus anchor calendar first; Tutu candidate dates D/D-1; generic fallback
-   - add negative evidence entries for ESB/SAW/Istanbul mismatch with TTL
+3. **Wire MOW→AYT→TLL playbook — DONE (orchestrator/CLI)**
+   - `src/farm/travel/orchestration.py`: generic PhaseRequest/PhaseOutcome/
+     PhaseExecutor protocol and `orchestrate()` engine. Runs calendar-capable
+     sources anchor-leg first, converts outcomes to AvailabilityEvidence,
+     calls route_plan, then executes search-date groups with fail-fast phase
+     failures and Home-park safety checks. No app/OCR/subprocess imports.
+   - `tools/orchestrate_route.py`: YAML/JSON playbook loader, generic
+     `AppAdapter` registry (Pegasus/Tutu/Wizz built in), subprocess phase
+     executor reading append-only receipts, JSON plan manifest and receipt.
+     Receipt outcomes are JSON-safe including tasks, skips, evidence times,
+     phase statuses and errors.
+   - `docs/playbooks/mow_ayt_tll.yaml`: first declarative playbook.
+   - Added all-no-flight month guard in `source_calendar_verify`: a month with
+     zero flight markers is downgraded to ambiguous instead of persisting
+     all-no-flight evidence.
+   - Live benchmark + negative-route evidence matrix still pending.
 4. **Benchmark seat 1 again**
    - target: 18 Tutu verification dates (validated from benchmark DB; earlier
      estimate said 17), fresh build <=~44m without OCR changes

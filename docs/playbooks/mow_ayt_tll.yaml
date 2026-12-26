@@ -1,0 +1,35 @@
+# Example orchestration playbook: Moscow -> Antalya -> Tallinn.
+#
+# The anchor leg is scanned cheaply at month level first (Pegasus calendar
+# markers). D -> D and D-1 candidate dates propagate to the Tutu first leg;
+# expensive searches run only on planner-selected dates.
+id: mow_ayt_tll
+
+legs:
+  first:
+    origin: MOW
+    destination: AYT
+    sources: [tutu]
+    direct_only: true
+  second:
+    origin: AYT
+    destination: TLL
+    sources: [pegasus]
+    direct_only: true
+
+anchor_leg: second
+
+date_rules:
+  - from_leg: second
+    to_leg: first
+    days_before: 1
+    days_after: 0
+
+connection_rule:
+  min_layover_minutes: 120
+  max_layover_minutes: 1440
+  allow_airport_change: false
+  allow_carrier_change: true
+
+max_evidence_age_hours: 24
+allow_generic_fallback: true
