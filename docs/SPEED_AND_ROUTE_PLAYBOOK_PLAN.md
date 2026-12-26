@@ -201,19 +201,21 @@ Markdown notes or `builtin_adapters()`:
 - Keep observed ad-hoc calendars and negative evidence separate; record
   provenance and never silently reuse stale negative facts.
 
-### B. Build February 2027 MOW→AYT→TLL calendar
+### B. Build February 2027 MOW→AYT→TLL calendar — DONE
 
-- Run the generic orchestrator on seat 1 against a fresh isolated benchmark DB
-  for `2027-02-01..2027-02-28` using
-  `docs/playbooks/mow_ayt_tll.yaml`.
-- Expected Pegasus AYT→TLL flight dates: `3,6,10,13,17,20,24,27` (verify with
-  fresh calendar-only scan); expected 16 Tutu candidate dates `D ∪ D−1`.
-- Search Tutu only candidate dates (Q4 pagination fix now active), search
-  Pegasus only flight dates, rank with same-airport/2h–24h rules and fixed
-  `1 EUR = 90 RUB`.
-- Verify Home before/after, compare against cheap February observations
-  already present in production DB, and export February calendar/ranking
-  Markdown+CSV plus manifest.
+- Ran generic orchestrator on seat 1 against isolated benchmark DB
+  `var/benchmarks/feb2027_seat1_orchestrated_20261226T181611Z` for
+  `2027-02-01..2027-02-28`.
+- Pegasus flight dates confirmed: `3,6,10,13,17,20,24,27`; 16 Tutu candidate
+  dates `D ∪ D−1`; no fallback.
+- Main run 47m04s; targeted retries: Pegasus failed dates 3/6/10/13 6m51s,
+  Tutu Feb 24 1m36s; effective total 55m31s.
+- Final statuses: 16/16 Tutu verified, 8/8 Pegasus verified, 20 no-flight,
+  0 failed; all 16 direct-filter coverage notes active/not truncated.
+- 16 viable departure dates, 30 ranked itineraries; cheapest Feb 19 16,957 RUB
+  (22h20), fastest cheapest Feb 6 21,073 RUB (12h20); DME viable Feb 12/26.
+- Report: `docs/FEB2027_ORCHESTRATED_FLIGHT_OPTIONS_REPORT.md`; Home verified,
+  both seats idle.
 
 ## Knowledge capture
 
