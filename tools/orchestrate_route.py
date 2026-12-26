@@ -26,6 +26,7 @@ import json
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -334,29 +335,66 @@ class SubprocessPhaseExecutor:
 
     def __init__(
         self,
-        context: ToolContext,
+        context: ToolContext | None = None,
         *,
+        contexts: Mapping[str, ToolContext] | None = None,
         adapters: Mapping[str, AppAdapter] | None = None,
         run_command: CommandRunner | None = None,
         clock: Callable[[], datetime] | None = None,
+        max_workers: int = 2,
     ) -> None:
+        if context is None and not contexts:
+            raise ValueError("either context or contexts is required")
+        if context is not None and contexts is not None:
+            raise ValueError("pass either context or contexts, not both")
         source_adapters = adapters or builtin_adapters()
         self.context = context
+        self.contexts: dict[str, ToolContext] = {}
+        if context is not None and context.seat.strip():
+            self.contexts[context.seat.strip().casefold()] = context
+        if contexts is not None:
+            self.contexts = {
+                key.strip().casefold(): value
+                for key, value in contexts.items()
+            }
         self.adapters = {
             key.casefold(): value for key, value in source_adapters.items()
         }
         self.run_command = run_command or _run_subprocess
         self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.max_workers = max(1, max_workers)
 
-    def _phase_paths(self, request: PhaseRequest) -> tuple[Path, Path]:
+    def _resolve_context(
+        self, request: PhaseRequest
+    ) -> tuple[ToolContext | None, str | None]:
+        if request.seat:
+            context = self.contexts.get(request.seat)
+            if context is not None:
+                return context, None
+            if self.context is not None:
+                return None, (
+                    f"phase seat {request.seat!r} does not match "
+                    f"single-seat executor {self.context.seat!r}"
+                )
+            return None, f"no execution context for seat {request.seat!r}"
+        if self.context is not None:
+            return self.context, None
+        if len(self.contexts) == 1:
+            return next(iter(self.contexts.values())), None
+        return None, "phase has no seat and executor has multiple contexts"
+
+    def _phase_paths(
+        self, request: PhaseRequest, context: ToolContext
+    ) -> tuple[Path, Path]:
+        seat_part = f"{request.seat}_" if request.seat else ""
         slug = _slug(
             "orchestrator_"
-            f"{request.action.value}_{request.leg_key}_{request.source}_"
-            f"{request.origin}_{request.destination}_"
+            f"{seat_part}{request.action.value}_{request.leg_key}_"
+            f"{request.source}_{request.origin}_{request.destination}_"
             f"{request.start.isoformat()}_{request.end.isoformat()}"
         )
-        log_path = self.context.receipts_dir / f"{slug}.jsonl"
-        session_log = self.context.receipts_dir / f"{slug}_session.jsonl"
+        log_path = context.receipts_dir / f"{slug}.jsonl"
+        session_log = context.receipts_dir / f"{slug}_session.jsonl"
         log_path.parent.mkdir(parents=True, exist_ok=True)
         return log_path, session_log
 
@@ -364,6 +402,7 @@ class SubprocessPhaseExecutor:
         self,
         request: PhaseRequest,
         summary: Mapping[str, object],
+        context: ToolContext,
     ) -> dict[date, AvailabilityStatus]:
         statuses: dict[date, AvailabilityStatus] = {}
         raw_days = summary.get("calendar_days")
@@ -388,7 +427,7 @@ class SubprocessPhaseExecutor:
                     if request.start <= day <= request.end:
                         statuses[day] = status
             return statuses
-        with TravelStore(self.context.db) as store:
+        with TravelStore(context.db) as store:
             observations = store.load_calendar_observations(
                 origin=request.origin,
                 destination=request.destination,
@@ -409,6 +448,14 @@ class SubprocessPhaseExecutor:
         return statuses
 
     def run(self, request: PhaseRequest) -> PhaseOutcome:
+        context, context_error = self._resolve_context(request)
+        if context is None:
+            return PhaseOutcome(
+                request=request,
+                ok=False,
+                error=context_error or "no execution context for phase",
+                parked_home=True,
+            )
         adapter = self.adapters.get(request.source)
         if adapter is None:
             return PhaseOutcome(
@@ -432,9 +479,9 @@ class SubprocessPhaseExecutor:
                 ),
                 parked_home=True,
             )
-        log_path, session_log = self._phase_paths(request)
+        log_path, session_log = self._phase_paths(request, context)
         previous_lines = _receipt_lines(log_path)
-        argv = builder(request, self.context, log_path, session_log)
+        argv = builder(request, context, log_path, session_log)
         result = self.run_command(argv)
         summary = _read_new_summary(log_path, previous_lines, result)
         ok = result.returncode == 0 and summary.get("ok") is True
@@ -456,13 +503,15 @@ class SubprocessPhaseExecutor:
             observed_at = self.clock()
         expires_at = _parse_datetime(summary.get("expires_at"))
         statuses = (
-            self._calendar_statuses(request, summary)
+            self._calendar_statuses(request, summary, context)
             if ok and request.action is PhaseAction.CALENDAR_SCAN
             else {}
         )
         record = dict(summary)
         record["receipt_log"] = str(log_path)
         record["session_log"] = str(session_log)
+        if request.seat:
+            record["seat"] = request.seat
         return PhaseOutcome(
             request=request,
             ok=ok,
@@ -473,6 +522,32 @@ class SubprocessPhaseExecutor:
             error=error,
             parked_home=parked_home,
         )
+
+    def _run_safe(self, request: PhaseRequest) -> PhaseOutcome:
+        try:
+            return self.run(request)
+        except Exception as exc:  # noqa: BLE001 - phase failure is data
+            return PhaseOutcome(
+                request=request,
+                ok=False,
+                error=f"{type(exc).__name__}: {exc}",
+                parked_home=False,
+            )
+
+    def run_wave(
+        self, requests: Sequence[PhaseRequest]
+    ) -> tuple[PhaseOutcome, ...]:
+        batch = tuple(requests)
+        if not batch:
+            return ()
+        workers = min(self.max_workers, len(batch))
+        if workers <= 1:
+            return tuple(self._run_safe(request) for request in batch)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [
+                pool.submit(self._run_safe, request) for request in batch
+            ]
+            return tuple(future.result() for future in futures)
 
 
 def load_playbook(path: Path) -> RoutePlaybook:
@@ -567,7 +642,17 @@ def main(
 ) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--playbook", required=True, help="YAML/JSON playbook path")
-    parser.add_argument("--seat", required=True)
+    parser.add_argument(
+        "--seat",
+        action="append",
+        default=[],
+        help="seat id; repeat or use --seats for multiple seats",
+    )
+    parser.add_argument(
+        "--seats",
+        default=None,
+        help="comma-separated seat ids, e.g. seat1,seat2",
+    )
     parser.add_argument("--start", required=True, help="YYYY-MM-DD")
     parser.add_argument("--end", required=True, help="YYYY-MM-DD")
     parser.add_argument("--seats-file", default="seats/rig.yaml")
@@ -575,6 +660,13 @@ def main(
     parser.add_argument("--db", default="var/travel.db")
     parser.add_argument("--out-dir", default="var/calendars")
     parser.add_argument("--receipts-dir", default="var/log/receipts")
+    parser.add_argument("--run-dir", default=None)
+    parser.add_argument("--max-parallel", type=int, default=2)
+    parser.add_argument(
+        "--no-split-search-dates",
+        action="store_true",
+        help="assign whole search groups instead of splitting dates across seats",
+    )
     parser.add_argument("--manifest", default=None)
     args = parser.parse_args(argv)
     try:
@@ -582,6 +674,22 @@ def main(
         end = date.fromisoformat(args.end)
         if end < start:
             raise ValueError("--end must not be before --start")
+        if args.max_parallel < 1:
+            raise ValueError("--max-parallel must be positive")
+        raw_seats: list[str] = []
+        for value in args.seat:
+            raw_seats.extend(
+                part.strip() for part in value.split(",") if part.strip()
+            )
+        if args.seats:
+            raw_seats.extend(
+                part.strip() for part in args.seats.split(",") if part.strip()
+            )
+        seats = tuple(
+            dict.fromkeys(seat.casefold() for seat in raw_seats)
+        )
+        if not seats:
+            raise ValueError("at least one --seat or --seats is required")
     except ValueError as exc:
         print(f"bad query: {exc}", file=sys.stderr)
         return 2
@@ -623,30 +731,80 @@ def main(
         now=now_fn(),
         playbook=playbook,
         calendar_sources=calendar_sources,
+        seats=seats,
+        max_parallel=args.max_parallel,
+        split_search_dates=not args.no_split_search_dates,
     )
-    context = ToolContext(
-        seat=args.seat,
-        seats_file=args.seats_file,
-        console=args.console,
-        db=args.db,
-        out_dir=args.out_dir,
-        receipts_dir=Path(args.receipts_dir),
-        python=sys.executable,
-    )
-    executor = phase_executor or SubprocessPhaseExecutor(
-        context,
-        adapters=adapter_map,
-        run_command=command_runner,
-        clock=now_fn,
-    )
+    contexts: dict[str, ToolContext] = {}
+    if args.run_dir:
+        run_root = Path(args.run_dir)
+        for seat in seats:
+            contexts[seat] = ToolContext(
+                seat=seat,
+                seats_file=args.seats_file,
+                console=args.console,
+                db=str(run_root / seat / "travel.db"),
+                out_dir=str(run_root / seat / "calendars"),
+                receipts_dir=run_root / seat / "receipts",
+                python=sys.executable,
+            )
+    elif len(seats) == 1:
+        seat = seats[0]
+        contexts[seat] = ToolContext(
+            seat=seat,
+            seats_file=args.seats_file,
+            console=args.console,
+            db=args.db,
+            out_dir=args.out_dir,
+            receipts_dir=Path(args.receipts_dir),
+            python=sys.executable,
+        )
+    else:
+        base_db = Path(args.db)
+        out_root = Path(args.out_dir)
+        receipts_root = Path(args.receipts_dir)
+        for seat in seats:
+            contexts[seat] = ToolContext(
+                seat=seat,
+                seats_file=args.seats_file,
+                console=args.console,
+                db=str(
+                    base_db.with_name(
+                        f"{base_db.stem}_{seat}{base_db.suffix}"
+                    )
+                ),
+                out_dir=str(out_root / seat),
+                receipts_dir=receipts_root / seat,
+                python=sys.executable,
+            )
+    if phase_executor is not None:
+        executor: PhaseExecutor = phase_executor
+    else:
+        executor = SubprocessPhaseExecutor(
+            contexts=contexts,
+            adapters=adapter_map,
+            run_command=command_runner,
+            clock=now_fn,
+            max_workers=args.max_parallel,
+        )
     result: OrchestrationResult = orchestrate(request, executor)
     manifest = result.to_manifest()
     slug = _slug(
         f"{playbook.id}_{start.isoformat()}_{end.isoformat()}"
     )
+    if len(seats) > 1:
+        slug = _slug(f"{slug}_{'_'.join(seats)}")
     manifest_path = Path(args.manifest or f"var/plans/{slug}.json")
     manifest["playbook_file"] = str(Path(args.playbook))
-    manifest["seat"] = args.seat
+    manifest["seat"] = seats[0] if len(seats) == 1 else None
+    manifest["seat_contexts"] = {
+        seat: {
+            "db": context.db,
+            "out_dir": context.out_dir,
+            "receipts_dir": str(context.receipts_dir),
+        }
+        for seat, context in contexts.items()
+    }
     manifest["manifest_path"] = str(manifest_path)
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(
@@ -662,7 +820,8 @@ def main(
             "ok": result.ok,
             "error": result.error,
             "playbook_id": playbook.id,
-            "seat": args.seat,
+            "seat": manifest["seat"],
+            "seats": list(seats),
             "start": start.isoformat(),
             "end": end.isoformat(),
             "manifest_path": str(manifest_path),

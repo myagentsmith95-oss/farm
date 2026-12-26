@@ -156,7 +156,7 @@ Files: `src/farm/apps/calendar_viewport.py`, `pegasus_flow.py`.
 - **Ankara hub direct ranking is currently empty:** Tutu `MOW→ESB` has 30 verified direct dates (Jan 2 `no_direct_offer`), but Pegasus `ESB→TLL` has no direct offers. Do not rebuild expecting ESB direct itineraries.
 - **Istanbul hub is not same-airport usable yet:** Tutu `MOW→IST` direct offers arrive IST / `Стамбул-Новый`, while Pegasus Istanbul departs SAW. Do not pair them without collecting a verified `MOW→SAW` first leg or explicitly allowing airport-change risk.
 - **January 2027 first-leg backfill is already done:** Tutu `MOW→AYT` has 31/31 verified dates with 197 deduped latest-run direct offers; `MOW→ESB` has 30 verified + 1 no-direct. Do not rerun unless fresh prices are requested.
-- **Do not run two live seats in parallel:** both seats share the ESP32 serial/board path; concurrent verification caused `SerialException: write failed: [Errno 5] Input/output error` and wasted an entire run. Run live scans sequentially, one seat at a time.
+- **Parallel live seats require isolation preflight:** current rig has distinct board serials/video devices, and `tools/check_seat_isolation.py --live-handshake --live-home` passed on 2026-12-26 with a generic multi-seat scheduler smoke. Do not skip the preflight; an earlier parallel attempt with a contended serial path caused `SerialException: write failed: [Errno 5] Input/output error`. Scheduler enforces one phase per seat.
 - Latest outputs already generated:
   - `var/calendars/multihub_MOW_TLL_2027-01-01_2027-01-31.md/.csv`
   - `var/calendars/multileg_MOW_AYT_TLL_2027-01-01_2027-01-31.md`

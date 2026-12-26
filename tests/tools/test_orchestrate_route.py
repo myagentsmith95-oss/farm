@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -358,3 +359,130 @@ anchor_leg: first
     )
     assert code == 2
     assert "no adapter registered for sources: newapp" in capsys.readouterr().err
+
+
+def test_subprocess_executor_runs_wave_across_seat_contexts_in_parallel(tmp_path):
+    contexts = {
+        "seat1": ToolContext(
+            seat="seat1",
+            db=str(tmp_path / "seat1" / "travel.db"),
+            out_dir=str(tmp_path / "seat1" / "calendars"),
+            receipts_dir=tmp_path / "seat1" / "receipts",
+        ),
+        "seat2": ToolContext(
+            seat="seat2",
+            db=str(tmp_path / "seat2" / "travel.db"),
+            out_dir=str(tmp_path / "seat2" / "calendars"),
+            receipts_dir=tmp_path / "seat2" / "receipts",
+        ),
+    }
+    barrier = threading.Barrier(2)
+    calls: list[list[str]] = []
+    lock = threading.Lock()
+
+    def runner(argv):
+        values = list(argv)
+        with lock:
+            calls.append(values)
+        barrier.wait(timeout=3.0)
+        _write_summary(
+            values,
+            {
+                "ok": True,
+                "parked_home": True,
+                "observed_at": NOW.isoformat(),
+                "calendar_days": {
+                    "flight": ["2027-01-02"],
+                    "no_flight": ["2027-01-01"],
+                    "ambiguous": [],
+                },
+            },
+        )
+        return CommandResult(returncode=0, stdout="", stderr="")
+
+    executor = SubprocessPhaseExecutor(
+        contexts=contexts,
+        run_command=runner,
+        clock=lambda: NOW,
+        max_workers=2,
+    )
+    requests = (
+        PhaseRequest(
+            action=PhaseAction.CALENDAR_SCAN,
+            source="pegasus",
+            origin="AYT",
+            destination="TLL",
+            start=date(2027, 1, 1),
+            end=date(2027, 1, 2),
+            leg_key="second",
+            seat="seat1",
+        ),
+        PhaseRequest(
+            action=PhaseAction.CALENDAR_SCAN,
+            source="tutu",
+            origin="MOW",
+            destination="AYT",
+            start=date(2027, 1, 1),
+            end=date(2027, 1, 2),
+            leg_key="first",
+            seat="seat2",
+        ),
+    )
+    outcomes = executor.run_wave(requests)
+    assert len(outcomes) == 2
+    assert all(outcome.ok and outcome.parked_home for outcome in outcomes)
+    assert {outcome.request.seat for outcome in outcomes} == {"seat1", "seat2"}
+    assert len(calls) == 2
+    for argv in calls:
+        seat = argv[argv.index("--seat") + 1]
+        assert str(contexts[seat].db) in argv
+        assert str(contexts[seat].out_dir) in argv
+    for outcome in outcomes:
+        log_path = outcome.summary["receipt_log"]
+        assert f"/{outcome.request.seat}/receipts/" in str(log_path)
+        assert outcome.request.seat in str(log_path)
+
+
+def test_orchestrate_route_cli_supports_two_seats_and_per_seat_contexts(
+    tmp_path, capsys
+):
+    executor = FakeOrchestratorExecutor()
+    manifest_path = tmp_path / "manifest.json"
+    run_dir = tmp_path / "run"
+    code = orchestrate_route.main(
+        [
+            "--playbook", "docs/playbooks/mow_ayt_tll.yaml",
+            "--seats", "seat1,seat2",
+            "--start", "2027-01-01",
+            "--end", "2027-01-03",
+            "--run-dir", str(run_dir),
+            "--max-parallel", "2",
+            "--manifest", str(manifest_path),
+        ],
+        phase_executor=executor,
+        clock=lambda: NOW,
+    )
+    assert code == 0
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["ok"] is True
+    assert manifest["seats"] == ["seat1", "seat2"]
+    assert manifest["seat"] is None
+    assert manifest["max_parallel"] == 2
+    assert manifest["seat_contexts"]["seat1"]["db"] == str(
+        run_dir / "seat1" / "travel.db"
+    )
+    assert manifest["seat_contexts"]["seat2"]["db"] == str(
+        run_dir / "seat2" / "travel.db"
+    )
+    assert [request.seat for request in executor.requests[:2]] == [
+        "seat1",
+        "seat2",
+    ]
+    search_requests = [
+        request
+        for request in executor.requests
+        if request.action is PhaseAction.SEARCH_DATES
+    ]
+    assert {request.seat for request in search_requests} == {"seat1", "seat2"}
+    assert len(search_requests) >= 3
+    capsys.readouterr()

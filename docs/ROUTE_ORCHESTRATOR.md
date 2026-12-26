@@ -33,14 +33,30 @@ Generic cheap-first orchestration for multi-app flight calendar builds.
 
 The engine:
 
-1. Scans cheap calendars (anchor leg first) for sources declared as
-   calendar-capable; failed calendar scans become uncertainty, never pruning.
+1. Scans cheap calendars for sources declared as calendar-capable; runs
+   independent scans in parallel waves when multiple seats are configured.
 2. Calls `farm.travel.route_plan.plan_route` with collected evidence and the
    playbook to derive explicit tasks and skip decisions.
-3. Groups tasks by leg and source declaration order; runs one explicit
-   `search_dates` phase per source/leg. Search failures stop remaining work.
-4. Requires each phase receipt to report `parked_home: true` before moving to
-   the next app; otherwise stops safely.
+3. Scans are grouped by leg/source and, with multiple seats, search dates are
+   split into balanced per-seat chunks scheduled into waves with one phase per
+   seat. Search failures stop remaining work.
+4. Requires each phase receipt to report `parked_home: true` before releasing
+   the seat; otherwise stops safely.
+
+Multi-seat example:
+
+```bash
+.venv/bin/python tools/check_seat_isolation.py --live-handshake --live-home
+.venv/bin/python tools/orchestrate_route.py \
+  --playbook docs/playbooks/mow_ayt_tll.yaml \
+  --seats seat1,seat2 --max-parallel 2 --run-dir var/benchmarks/run1 \
+  --start 2027-02-01 --end 2027-02-28 \
+  --manifest var/benchmarks/run1/plan_manifest.json
+# combine per-seat DBs during ranking:
+.venv/bin/python tools/rank_multileg.py --db var/benchmarks/run1/seat1/travel.db \
+  --db var/benchmarks/run1/seat2/travel.db --origin MOW --hub AYT --destination TLL \
+  --start 2027-02-01 --end 2027-02-28
+```
 
 ## Adding another application
 
@@ -81,7 +97,9 @@ changing `sources` in the playbook once its adapter is registered.
 
 ## Safety rules
 
-- One seat, one app phase at a time; no concurrent live seats.
+- One app phase per seat at a time. Concurrent live seats require a passing
+  `tools/check_seat_isolation.py --live-handshake --live-home` preflight and
+  distinct board/capture devices; no two phases share a seat.
 - Search-only: never log in, book, or pay.
 - A non-Home-parked phase aborts the run.
 - No-flight month guard: a month with zero flight markers is downgraded to

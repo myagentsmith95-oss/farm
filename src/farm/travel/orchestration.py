@@ -24,7 +24,7 @@ Tutu or Pegasus.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Protocol
@@ -66,6 +66,10 @@ def _normalize_code(value: str, name: str) -> str:
     return text
 
 
+def _normalize_seat(value: str) -> str:
+    return value.strip().casefold()
+
+
 @dataclass(frozen=True)
 class PhaseRequest:
     """One cheap calendar or explicit search phase for a single source/leg."""
@@ -79,6 +83,7 @@ class PhaseRequest:
     dates: tuple[date, ...] = ()
     leg_key: str = ""
     direct_only: bool = True
+    seat: str = ""
 
     def __post_init__(self) -> None:
         if not isinstance(self.action, PhaseAction):
@@ -97,11 +102,149 @@ class PhaseRequest:
             if not self.start <= day <= self.end:
                 raise ValueError("phase date outside start/end")
         leg_key = self.leg_key.strip()
+        seat = _normalize_seat(self.seat)
         object.__setattr__(self, "source", source)
         object.__setattr__(self, "origin", origin)
         object.__setattr__(self, "destination", destination)
         object.__setattr__(self, "dates", dates)
         object.__setattr__(self, "leg_key", leg_key)
+        object.__setattr__(self, "seat", seat)
+
+
+@dataclass(frozen=True)
+class PhaseWave:
+    """Phases that may run concurrently on distinct seats."""
+
+    phases: tuple[PhaseRequest, ...]
+
+    def __post_init__(self) -> None:
+        phases = tuple(self.phases)
+        seats = [phase.seat for phase in phases]
+        if any(not seat for seat in seats):
+            raise ValueError("every phase in a wave needs a seat")
+        if len(seats) != len(set(seats)):
+            raise ValueError("a seat can run only one phase per wave")
+        object.__setattr__(self, "phases", phases)
+
+
+def normalize_seats(seats: Sequence[str]) -> tuple[str, ...]:
+    normalized = tuple(
+        dict.fromkeys(_normalize_seat(seat) for seat in seats)
+    )
+    if any(not seat for seat in normalized):
+        raise ValueError("seat id must not be empty")
+    return normalized
+
+
+def split_search_phase(
+    request: PhaseRequest,
+    seats: Sequence[str],
+    *,
+    max_chunks: int | None = None,
+) -> tuple[PhaseRequest, ...]:
+    """Split an explicit search-dates request into balanced seat chunks."""
+    if request.action is not PhaseAction.SEARCH_DATES:
+        raise ValueError("only search_dates phases can be split by date")
+    normalized_seats = normalize_seats(seats)
+    if not normalized_seats:
+        raise ValueError("at least one seat is required")
+    if not request.dates:
+        raise ValueError("search phase needs at least one date")
+    limit = len(normalized_seats)
+    if max_chunks is not None:
+        if isinstance(max_chunks, bool) or max_chunks < 1:
+            raise ValueError("max_chunks must be a positive integer")
+        limit = min(limit, max_chunks)
+    chunk_count = min(limit, len(request.dates))
+    base, extra = divmod(len(request.dates), chunk_count)
+    chunks: list[PhaseRequest] = []
+    offset = 0
+    for index in range(chunk_count):
+        size = base + (1 if index < extra else 0)
+        dates = request.dates[offset : offset + size]
+        offset += size
+        chunks.append(
+            replace(request, dates=dates, seat=normalized_seats[index])
+        )
+    return tuple(chunks)
+
+
+def schedule_phases(
+    phases: Sequence[PhaseRequest],
+    seats: Sequence[str],
+    max_parallel: int = 1,
+) -> tuple[PhaseWave, ...]:
+    """Pack phases into waves with one phase per seat and bounded parallelism."""
+    normalized_seats = normalize_seats(seats)
+    if not normalized_seats:
+        raise ValueError("at least one seat is required")
+    if isinstance(max_parallel, bool) or max_parallel < 1:
+        raise ValueError("max_parallel must be a positive integer")
+    limit = min(max_parallel, len(normalized_seats))
+    pending = list(phases)
+    waves: list[PhaseWave] = []
+    while pending:
+        used: set[str] = set()
+        wave: list[PhaseRequest] = []
+        remaining: list[PhaseRequest] = []
+        for request in pending:
+            if len(wave) >= limit:
+                remaining.append(request)
+                continue
+            if request.seat:
+                if request.seat not in normalized_seats:
+                    raise ValueError(
+                        f"phase seat is not in seat pool: {request.seat!r}"
+                    )
+                if request.seat in used:
+                    remaining.append(request)
+                    continue
+                seat = request.seat
+            else:
+                free = [
+                    seat for seat in normalized_seats if seat not in used
+                ]
+                if not free:
+                    remaining.append(request)
+                    continue
+                seat = free[0]
+            scheduled = (
+                request if request.seat else replace(request, seat=seat)
+            )
+            wave.append(scheduled)
+            used.add(seat)
+        if not wave:
+            raise ValueError("could not schedule phases onto seats")
+        waves.append(PhaseWave(tuple(wave)))
+        pending = remaining
+    return tuple(waves)
+
+
+def split_and_schedule_search(
+    requests: Sequence[PhaseRequest],
+    seats: Sequence[str],
+    max_parallel: int = 1,
+) -> tuple[PhaseWave, ...]:
+    """Split each search request across available workers and schedule waves."""
+    normalized_seats = normalize_seats(seats)
+    if not normalized_seats:
+        raise ValueError("at least one seat is required")
+    if isinstance(max_parallel, bool) or max_parallel < 1:
+        raise ValueError("max_parallel must be a positive integer")
+    workers = min(len(normalized_seats), max_parallel)
+    split_requests: list[PhaseRequest] = []
+    for request in requests:
+        if request.action is PhaseAction.SEARCH_DATES:
+            split_requests.extend(
+                split_search_phase(
+                    request,
+                    normalized_seats[:workers],
+                    max_chunks=workers,
+                )
+            )
+        else:
+            split_requests.append(request)
+    return schedule_phases(split_requests, normalized_seats, max_parallel)
 
 
 @dataclass(frozen=True)
@@ -149,6 +292,9 @@ class OrchestrationRequest:
     legs: tuple[LegSpec, ...] = ()
     calendar_sources: tuple[str, ...] = ()
     evidence: tuple[AvailabilityEvidence, ...] = ()
+    seats: tuple[str, ...] = ()
+    max_parallel: int = 1
+    split_search_dates: bool = True
 
     def __post_init__(self) -> None:
         _require_aware(self.now, "now")
@@ -159,9 +305,13 @@ class OrchestrationRequest:
             )
         )
         evidence = tuple(self.evidence)
+        seats = normalize_seats(self.seats)
+        if isinstance(self.max_parallel, bool) or self.max_parallel < 1:
+            raise ValueError("max_parallel must be a positive integer")
         object.__setattr__(self, "legs", legs)
         object.__setattr__(self, "calendar_sources", calendar_sources)
         object.__setattr__(self, "evidence", evidence)
+        object.__setattr__(self, "seats", seats)
 
 
 @dataclass(frozen=True)
@@ -185,6 +335,8 @@ class OrchestrationResult:
                 "end": self.request.date_range.end.isoformat(),
             },
             "calendar_sources": list(self.request.calendar_sources),
+            "seats": list(self.request.seats),
+            "max_parallel": self.request.max_parallel,
             "plan": {
                 "fallback_used": plan.fallback_used,
                 "fallback_reason": (
@@ -245,6 +397,7 @@ def _phase_record(outcome: PhaseOutcome) -> dict[str, object]:
     request = outcome.request
     return {
         "action": request.action.value,
+        "seat": request.seat,
         "source": request.source,
         "origin": request.origin,
         "destination": request.destination,
@@ -280,6 +433,21 @@ def _safe_run(executor: PhaseExecutor, request: PhaseRequest) -> PhaseOutcome:
             parked_home=False,
         )
     return outcome
+
+
+def _run_wave(
+    executor: PhaseExecutor,
+    requests: Sequence[PhaseRequest],
+) -> tuple[PhaseOutcome, ...]:
+    wave_runner = getattr(executor, "run_wave", None)
+    if callable(wave_runner):
+        outcomes = tuple(wave_runner(requests))
+        if len(outcomes) != len(requests):
+            raise ValueError(
+                "wave executor returned a wrong number of outcomes"
+            )
+        return outcomes
+    return tuple(_safe_run(executor, request) for request in requests)
 
 
 def _calendar_request(leg: LegSpec, source: str, date_range: DateRange) -> PhaseRequest:
@@ -353,16 +521,34 @@ def orchestrate(
     evidence: list[AvailabilityEvidence] = list(request.evidence)
     calendar_sources = set(request.calendar_sources)
     fatal_error: str | None = None
+    calendar_requests: list[PhaseRequest] = []
     for leg in _ordered_legs(playbook, legs):
         for source in leg.sources:
             if source not in calendar_sources:
                 continue
-            phase_request = _calendar_request(leg, source, request.date_range)
-            outcome = _safe_run(executor, phase_request)
-            phases.append(outcome)
+            calendar_requests.append(
+                _calendar_request(leg, source, request.date_range)
+            )
+    if request.seats:
+        calendar_waves = tuple(
+            wave.phases
+            for wave in schedule_phases(
+                calendar_requests, request.seats, request.max_parallel
+            )
+        )
+    else:
+        calendar_waves = tuple(
+            (phase,) for phase in calendar_requests
+        )
+    for wave in calendar_waves:
+        outcomes = _run_wave(executor, wave)
+        phases.extend(outcomes)
+        for outcome in outcomes:
+            phase_request = outcome.request
             if not outcome.parked_home:
                 fatal_error = (
-                    f"calendar phase {source} {leg.origin}->{leg.destination} "
+                    f"calendar phase {phase_request.source} "
+                    f"{phase_request.origin}->{phase_request.destination} "
                     f"did not park Home: {outcome.error or 'unknown error'}"
                 )
                 break
@@ -375,14 +561,17 @@ def orchestrate(
                     continue
                 evidence.append(
                     AvailabilityEvidence(
-                        source=source,
-                        origin=leg.origin,
-                        destination=leg.destination,
+                        source=phase_request.source,
+                        origin=phase_request.origin,
+                        destination=phase_request.destination,
                         travel_date=day,
                         status=status,
                         observed_at=observed_at,
                         expires_at=outcome.expires_at,
-                        notes=(f"orchestrated calendar phase ({leg.key})",),
+                        notes=(
+                            f"orchestrated calendar phase "
+                            f"({phase_request.leg_key})",
+                        ),
                     )
                 )
         if fatal_error is not None:
@@ -412,6 +601,7 @@ def orchestrate(
             error=f"route blocked: {plan.blocked_reason.value}",
         )
 
+    search_requests: list[PhaseRequest] = []
     for leg in legs:
         for source in leg.sources:
             dates = [
@@ -421,11 +611,30 @@ def orchestrate(
             ]
             if not dates:
                 continue
-            phase_request = _search_request(
-                leg, source, request.date_range, dates
+            search_requests.append(
+                _search_request(leg, source, request.date_range, dates)
             )
-            outcome = _safe_run(executor, phase_request)
-            phases.append(outcome)
+    if request.seats:
+        if request.split_search_dates:
+            raw_search_waves = split_and_schedule_search(
+                search_requests, request.seats, request.max_parallel
+            )
+        else:
+            raw_search_waves = schedule_phases(
+                search_requests, request.seats, request.max_parallel
+            )
+        search_waves = tuple(
+            wave.phases for wave in raw_search_waves
+        )
+    else:
+        search_waves = tuple(
+            (phase,) for phase in search_requests
+        )
+    for wave in search_waves:
+        outcomes = _run_wave(executor, wave)
+        phases.extend(outcomes)
+        for outcome in outcomes:
+            phase_request = outcome.request
             if not outcome.parked_home:
                 return OrchestrationResult(
                     request=request,
@@ -433,8 +642,10 @@ def orchestrate(
                     phases=tuple(phases),
                     ok=False,
                     error=(
-                        f"search phase {source} {leg.origin}->{leg.destination} "
-                        f"did not park Home: {outcome.error or 'unknown error'}"
+                        f"search phase {phase_request.source} "
+                        f"{phase_request.origin}->{phase_request.destination} "
+                        f"did not park Home: "
+                        f"{outcome.error or 'unknown error'}"
                     ),
                 )
             if not outcome.ok:
@@ -444,7 +655,8 @@ def orchestrate(
                     phases=tuple(phases),
                     ok=False,
                     error=(
-                        f"search phase {source} {leg.origin}->{leg.destination} "
+                        f"search phase {phase_request.source} "
+                        f"{phase_request.origin}->{phase_request.destination} "
                         f"failed: {outcome.error or 'unknown error'}"
                     ),
                 )

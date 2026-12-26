@@ -61,7 +61,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--destination", required=True)
     parser.add_argument("--start", required=True, help="YYYY-MM-DD")
     parser.add_argument("--end", required=True, help="YYYY-MM-DD")
-    parser.add_argument("--db", default="var/travel.db")
+    parser.add_argument(
+        "--db",
+        action="append",
+        default=None,
+        help="SQLite travel DB; repeat to combine per-seat DBs",
+    )
     parser.add_argument("--min-layover", type=int, default=120)
     parser.add_argument("--max-layover", type=int, default=24 * 60)
     parser.add_argument("--limit-per-day", type=int, default=10)
@@ -79,17 +84,21 @@ def main(argv: list[str] | None = None) -> int:
     origin = args.origin.upper()
     hub = args.hub.upper()
     destination = args.destination.upper()
-    with TravelStore(args.db) as store:
-        first = _dedupe(
-            [
+    db_paths = args.db or ["var/travel.db"]
+    first_raw = []
+    second_raw = []
+    for db_path in db_paths:
+        with TravelStore(db_path) as store:
+            first_raw.extend(
                 _to_rub(offer)
                 for offer in store.load_offers(
-                    origin=origin, destination=hub, date_start=start, date_end=end
+                    origin=origin,
+                    destination=hub,
+                    date_start=start,
+                    date_end=end,
                 )
-            ]
-        )
-        second = _dedupe(
-            [
+            )
+            second_raw.extend(
                 _to_rub(offer)
                 for offer in store.load_offers(
                     origin=hub,
@@ -97,8 +106,9 @@ def main(argv: list[str] | None = None) -> int:
                     date_start=start,
                     date_end=end + timedelta(days=1),
                 )
-            ]
-        )
+            )
+    first = _dedupe(first_raw)
+    second = _dedupe(second_raw)
     rule = ConnectionRule(
         min_layover_minutes=args.min_layover,
         max_layover_minutes=args.max_layover,

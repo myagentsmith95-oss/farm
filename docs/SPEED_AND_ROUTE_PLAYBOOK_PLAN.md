@@ -2,9 +2,9 @@
 
 Status: Steps 1-4 implemented and live-verified on seat 1 (pure route planner,
 split phases, generic orchestrator + MOW→AYT→TLL playbook, ~38-40m fresh
-build vs ~63m baseline). Next owner-ordered steps: persistent route
-availability/negative-evidence store with scope+expiry, then fresh February
-2027 MOW→AYT→TLL calendar build.
+build vs ~63m baseline). Two-seat isolation + generic N-seat scheduler Step 1
+implemented and validated (`docs/SEAT_SCHEDULER_PLAN.md`); next speed step:
+automatic retry/requeue for failed/truncated date chunks, then freshness cache.
 Dates: 2026-12-26.
 Related: `docs/NEW_APP_ONBOARDING.md`, `docs/NEXT_WORK_PLAN.md`,
 `docs/decision-memo.md` (C211-C213), accepted PR docs
