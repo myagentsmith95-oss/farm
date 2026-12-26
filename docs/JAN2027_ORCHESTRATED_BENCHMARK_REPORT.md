@@ -75,6 +75,7 @@ Tutu skipped dates:
 - **Other fast option:** Jan 6 — depart **2027-01-06 01:50 MSK**, arrive **2027-01-06 12:40 EET**, 11h50, 26,373 RUB, 3h10 layover.
 - **Cheapest ticket:** **10,565 RUB**, 30h40 (Jan 12 and Jan 15), via VKO→AYT Pobeda 07:00–12:10 + AYT→TLL Pegasus 09:40–12:40, 21h30 layover; Jan 12 departs **2027-01-12 07:00 MSK** / arrives **2027-01-13 12:40 EET**; Jan 15 departs **2027-01-15 07:00 MSK** / arrives **2027-01-16 12:40 EET**.
 - 17 viable departure dates, 47 ranked itineraries total.
+- Moscow departure airports seen in direct offers: **VKO (Vnukovo), SVO (Sheremetyevo), DME (Domodedovo)**.
 - All itineraries are **Moscow → Antalya (AYT) → Tallinn (TLL)**; second leg observed as Pegasus `AYT→TLL 09:40–12:40`.
 
 ### Jan 12 price history note (older screenshot showed 9,010 RUB)
@@ -133,6 +134,22 @@ All cheapest alternatives below are the same 30h40 route:
 | 2027-01-22 07:00 | 2027-01-22 12:10 | 2027-01-23 09:40 | 2027-01-23 12:40 | 15,575 RUB | 30h40 | 18,654 RUB |
 | 2027-01-26 07:00 | 2027-01-26 12:10 | 2027-01-27 09:40 | 2027-01-27 12:40 | 12,468 RUB | 30h40 | 56,658 RUB |
 | 2027-01-29 07:00 | 2027-01-29 12:10 | 2027-01-30 09:40 | 2027-01-30 12:40 | 12,365 RUB | 30h40 | 16,854 RUB |
+
+## Domodedovo (DME) viable options
+
+DME direct first-leg offers were observed on Jan 6, 9, 15, 16, 20, 22, 23,
+27, 29, 30 (S7 Airlines `DME→AYT 10:15–15:25`). Only Jan 15, 22, 29 connect
+under the layover rule: the 15:25 AYT arrival misses the same-day 09:40
+Pegasus departure, and the next flight on other dates is more than 24h away.
+
+| Leg 1 departure (MSK) | Leg 1 arrival (AYT) | Leg 2 departure (AYT) | Leg 2 arrival (TLL) | Travel time | Total price | Layover | Flights | Risks |
+|---|---|---|---|---:|---:|---:|---|---|
+| 2027-01-15 10:15 | 2027-01-15 15:25 | 2027-01-16 09:40 | 2027-01-16 12:40 | 27h25 | 16,633 RUB | 18h15 | DME→AYT S7 Airlines; AYT→TLL Pegasus Airlines | baggage recheck, carrier change, long/overnight, separate tickets |
+| 2027-01-22 10:15 | 2027-01-22 15:25 | 2027-01-23 09:40 | 2027-01-23 12:40 | 27h25 | 20,848 RUB | 18h15 | DME→AYT S7 Airlines; AYT→TLL Pegasus Airlines | baggage recheck, carrier change, long/overnight, separate tickets |
+| 2027-01-29 10:15 | 2027-01-29 15:25 | 2027-01-30 09:40 | 2027-01-30 12:40 | 27h25 | 19,048 RUB | 18h15 | DME→AYT S7 Airlines; AYT→TLL Pegasus Airlines | baggage recheck, carrier change, long/overnight, separate tickets |
+
+These DME options are viable but were not the fastest or cheapest itinerary on
+their dates, so the best/cheapest summary tables did not highlight them.
 
 ## No-connection dates
 
