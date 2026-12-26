@@ -42,6 +42,7 @@ from farm.vision.recognition import Detection
 TUTU_FORBIDDEN_SCREENS: tuple[str, ...] = ("Выберите тариф", "Оформить билеты")
 _WAIT_S = 20.0
 _MAX_RESULT_PAGES = 12
+_DIRECT_FILTER_LABELS = frozenset({"прямой", "прямые", "только прямые"})
 
 
 class TutuError(RuntimeError):
@@ -518,7 +519,7 @@ class TutuQuoteSource:
             det
             for det in snapshot.detections
             if det.text
-            and det.text.strip().casefold() == "прямой"
+            and det.text.strip().casefold() in _DIRECT_FILTER_LABELS
             and float(det.box[1]) < 0.22 * height
         ]
         if not candidates:

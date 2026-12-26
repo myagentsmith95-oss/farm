@@ -593,7 +593,17 @@ class PegasusFlow:
         )
         for tap_attempt in range(2):
             if tap_attempt > 0:
-                snapshot, assessment = self._pick_calendar_day(day)
+                self._settle_calendar()
+                fresh = self._session.snapshot()
+                fresh_calendar = PegasusCalendarSnapshot(fresh)
+                fresh_assessment = fresh_calendar.assess_day(day)
+                if (
+                    fresh_assessment is not None
+                    and fresh_assessment.kind is CalendarDayKind.FLIGHT
+                ):
+                    snapshot, assessment = fresh, fresh_assessment
+                else:
+                    snapshot, assessment = self._pick_calendar_day(day)
                 if assessment.kind is not CalendarDayKind.FLIGHT:
                     raise PegasusAutomationError(
                         f"Pegasus calendar day {day.isoformat()} stopped "

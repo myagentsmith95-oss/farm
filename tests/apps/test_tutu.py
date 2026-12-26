@@ -731,6 +731,15 @@ def test_tutu_missing_direct_chip_falls_back_to_local_filter_without_failure():
     assert batch.coverage.notes[1].startswith("direct_filter=unavailable; pages_scanned=1")
 
 
+def test_tutu_top_direct_chip_accepts_plural_label_variant():
+    snap = _snap(
+        [_det("Прямые", x=944, y=168, w=76, h=22)],
+        area=(713, 0, 1206, 1079),
+    )
+    chip = TutuQuoteSource._top_direct_chip(snap)
+    assert chip is not None and chip.text == "Прямые"
+
+
 def test_tutu_live_direct_filter_fixtures_show_inactive_and_active_states():
     inactive = _live_named_snapshot("tutu_mow_ayt_jan12_direct_page0")
     active = _live_named_snapshot("tutu_mow_ayt_jan12_direct_active")
