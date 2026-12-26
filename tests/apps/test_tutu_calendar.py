@@ -167,6 +167,21 @@ def test_tutu_calendar_snapshot_measures_month_for_viewport_centering():
     assert calendar.locate_day(date(2027, 1, 10)) is not None
 
 
+def test_tutu_calendar_locate_day_rejects_same_number_in_other_column():
+    base = _calendar_snapshot()
+    wrong_column = _det("10", cx=_COLUMNS[0], cy=_DAY_ROW1, w=24, h=20)
+    view = base.view
+    snapshot = ScreenSnapshot(
+        view=view,
+        frame=base.frame,
+        detections=(*base.detections, wrong_column),
+    )
+    calendar = TutuCalendarSnapshot(snapshot)
+    found = calendar.locate_day(date(2027, 1, 10))
+    assert found is not None
+    assert found.center[0] == pytest.approx(_COLUMNS[6], abs=2.0)
+
+
 def test_tutu_calendar_parser_is_scale_invariant():
     base = _calendar_snapshot()
     scaled = _scaled_calendar_snapshot(2.0)

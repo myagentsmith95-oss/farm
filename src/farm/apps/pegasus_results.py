@@ -37,6 +37,7 @@ _AIRPORTS: dict[str, Airport] = {
     "SVO": Airport("SVO", "MOW", "Europe/Moscow", "RU"),
     "DME": Airport("DME", "MOW", "Europe/Moscow", "RU"),
     "AYT": Airport("AYT", "AYT", "Europe/Istanbul", "TR"),
+    "ESB": Airport("ESB", "ESB", "Europe/Istanbul", "TR"),
     "SAW": Airport("SAW", "IST", "Europe/Istanbul", "TR"),
     "IST": Airport("IST", "IST", "Europe/Istanbul", "TR"),
     "TLL": Airport("TLL", "TLL", "Europe/Tallinn", "EE"),

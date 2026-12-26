@@ -34,6 +34,15 @@ MONTH_BY_NAME = {
 }
 _YEAR_RE = re.compile(r"\b(20\d{2})\b")
 _DAY_TOKEN_RE = re.compile(r"^[^\d]{0,2}(\d{1,2})[^\d]{0,2}$")
+_WEEKDAY_COLUMNS: dict[str, int] = {
+    "пн": 0,
+    "вт": 1,
+    "ср": 2,
+    "чт": 3,
+    "пт": 4,
+    "сб": 5,
+    "вс": 6,
+}
 _TOP_CHROME_RE = re.compile(
     r"^(?:даты поездки|очистить|когда|обратно)$", re.IGNORECASE
 )
@@ -80,6 +89,11 @@ def day_token_number(text: str) -> int | None:
     if match is None:
         return None
     return int(match.group(1))
+
+
+def _weekday_column(text: str) -> int | None:
+    key = text.strip().casefold().replace(".", "")
+    return _WEEKDAY_COLUMNS.get(key)
 
 
 def _safe_viewport(snapshot: ScreenSnapshot) -> CalendarViewport:
@@ -148,6 +162,49 @@ class TutuCalendarSnapshot:
             float(self.snapshot.view.height),
         )
         return header_y, next_y
+
+    def _column_centers(
+        self, day: date, header_y: float, next_y: float
+    ) -> list[float]:
+        area_x0, crop_w = _crop_geometry(self.snapshot)
+        known: dict[int, float] = {}
+        for det in self.snapshot.detections:
+            if not det.text:
+                continue
+            column = _weekday_column(det.text)
+            if column is None:
+                continue
+            cy = _center_y(det)
+            if not (header_y < cy < next_y):
+                continue
+            known.setdefault(column, _center_x(det))
+        if len(known) >= 2:
+            indices = list(known)
+            xs = [known[index] for index in indices]
+            mean_i = sum(indices) / len(indices)
+            mean_x = sum(xs) / len(xs)
+            denom = sum((index - mean_i) ** 2 for index in indices)
+            slope = (
+                sum(
+                    (index - mean_i) * (x - mean_x)
+                    for index, x in zip(indices, xs, strict=True)
+                )
+                / denom
+                if denom
+                else 0.1336 * crop_w
+            )
+            if slope <= 0:
+                slope = 0.1336 * crop_w
+            origin = mean_x - slope * mean_i
+            return [origin + slope * index for index in range(7)]
+        if len(known) == 1:
+            index, x = next(iter(known.items()))
+            slope = 0.1336 * crop_w
+            origin = x - slope * index
+            return [origin + slope * index for index in range(7)]
+        origin = area_x0 + 0.091 * crop_w
+        slope = 0.1336 * crop_w
+        return [origin + slope * index for index in range(7)]
 
     def _row_centers(
         self, day: date, header_y: float, next_y: float
@@ -247,6 +304,7 @@ class TutuCalendarSnapshot:
         _, crop_w = _crop_geometry(self.snapshot)
         height = self.snapshot.view.height
         row_centers = self._row_centers(day, header_y, next_y)
+        column_centers = self._column_centers(day, header_y, next_y)
         weeks = month_calendar.Calendar(firstweekday=0).monthdayscalendar(
             day.year, day.month
         )
@@ -257,6 +315,8 @@ class TutuCalendarSnapshot:
         if row_index is None or row_index not in row_centers:
             return None
         expected_row_y = row_centers[row_index]
+        expected_x = column_centers[day.weekday()]
+        column_tolerance = 0.06 * crop_w
         candidates = []
         for det in self.snapshot.detections:
             if not det.text:
@@ -264,8 +324,10 @@ class TutuCalendarSnapshot:
             if day_token_number(det.text) != day.day:
                 continue
             cy = _center_y(det)
+            cx = _center_x(det)
             if (
                 header_y < cy < next_y
+                and abs(cx - expected_x) <= column_tolerance
                 and abs(cy - expected_row_y) <= 0.025 * height
                 and cy < 0.94 * height
             ):
@@ -274,5 +336,8 @@ class TutuCalendarSnapshot:
             return None
         return min(
             candidates,
-            key=lambda det: abs(_center_y(det) - expected_row_y),
+            key=lambda det: (
+                abs(_center_y(det) - expected_row_y)
+                + abs(_center_x(det) - expected_x)
+            ),
         )

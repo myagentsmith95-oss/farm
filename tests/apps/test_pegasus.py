@@ -564,6 +564,57 @@ def test_pegasus_calendar_month_viewport_content_from_live_fixture():
     assert plan.margins_ok is True
 
 
+def test_pegasus_places_include_ankara_esb():
+    place = PEGASUS_PLACES["ESB"]
+    assert place.search_text == "Ankara"
+    assert place.display_text == "Ankara"
+    assert place.fallback_airport.code == "ESB"
+    assert place.fallback_airport.city == "ESB"
+
+
+def _esb_dec_jan_calendar_snapshot():
+    fixture = (
+        Path(__file__).parents[1]
+        / "vision"
+        / "fixtures"
+        / "live"
+        / "pegasus_esb_tll_calendar_dec_jan"
+    )
+    raw = json.loads(fixture.with_suffix(".json").read_text(encoding="utf-8"))
+    detections = tuple(
+        Detection(
+            box=tuple(float(value) for value in item["box"]),
+            score=float(item["score"]),
+            text=item["text"],
+            label=item["text"],
+            engine=item["engine"],
+        )
+        for item in raw
+    )
+    view = _view(jpeg=fixture.with_suffix(".jpg").read_bytes())
+    return ScreenSnapshot(
+        view=view,
+        frame=FrameImage.from_view(view),
+        detections=detections,
+    )
+
+
+def test_pegasus_esb_calendar_dec_jan_fixture_geometry():
+    snapshot = _esb_dec_jan_calendar_snapshot()
+    calendar = PegasusCalendarSnapshot(snapshot)
+    assert calendar.visible_month_keys == ((2026, 12), (2027, 1))
+    assert calendar.currency_label == "EUR"
+    content = calendar.month_viewport_content(date(2027, 1, 1))
+    assert content is not None
+    assert content.content_top == pytest.approx(734.0)
+    assert content.content_bottom > 1180.0
+    plan = plan_calendar_centering(content, tolerance_px=42.0, margin_px=10.0)
+    assert plan.fits is True
+    assert plan.margins_ok is False
+    assert plan.complete is False
+    assert plan.delta_px > 0
+
+
 def test_pegasus_calendar_reports_currency_label():
     eur_dets = [
         *_january_calendar_dets(),

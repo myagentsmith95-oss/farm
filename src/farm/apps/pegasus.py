@@ -58,6 +58,11 @@ PEGASUS_PLACES: dict[str, PegasusPlace] = {
         "Antalya",
         Airport("AYT", "AYT", "Europe/Istanbul", "TR"),
     ),
+    "ESB": PegasusPlace(
+        "Ankara",
+        "Ankara",
+        Airport("ESB", "ESB", "Europe/Istanbul", "TR"),
+    ),
     "TLL": PegasusPlace(
         "Tallinn",
         "Tallinn",

@@ -7,6 +7,7 @@ HID/HDMI actions, guards, snapshots and receipts.
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -14,12 +15,17 @@ from datetime import date, datetime, timezone
 
 from farm.apps.calendar_viewport import center_calendar_viewport
 from farm.apps.geometry import relative_center
+from farm.apps.motion import swipe_with_progress
 from farm.apps.session import AppSession, ScreenSnapshot, ScreenTimeoutError
 from farm.apps.tutu_calendar_view import (
     RUSSIAN_MONTHS,
     TutuCalendarSnapshot,
 )
-from farm.apps.tutu_results import parse_tutu_offers
+from farm.apps.tutu_results import (
+    merge_tutu_offers,
+    parse_tutu_offers,
+    tutu_offer_key,
+)
 from farm.travel.filters import filter_offers
 from farm.travel.model import Airport, Cabin, Coverage, LegOffer, LegQuery, QuoteBatch
 from farm.vision.ocr_fields import extract_day_month
@@ -29,6 +35,7 @@ from farm.vision.recognition import Detection
 # AppSession guard list; a match fails closed before any input is injected.
 TUTU_FORBIDDEN_SCREENS: tuple[str, ...] = ("Выберите тариф", "Оформить билеты")
 _WAIT_S = 20.0
+_MAX_RESULT_PAGES = 8
 
 
 class TutuError(RuntimeError):
@@ -56,6 +63,7 @@ TUTU_PLACES: dict[str, TutuPlace] = {
     "SVO": TutuPlace("Moscow", "Москва", Airport("SVO", "MOW", "Europe/Moscow", "RU")),
     "DME": TutuPlace("Moscow", "Москва", Airport("DME", "MOW", "Europe/Moscow", "RU")),
     "AYT": TutuPlace("Antalya", "Анталья", Airport("AYT", "AYT", "Europe/Istanbul", "TR")),
+    "ESB": TutuPlace("Ankara", "Анкара", Airport("ESB", "ESB", "Europe/Istanbul", "TR")),
     "IST": TutuPlace("Istanbul", "Стамбул", Airport("IST", "IST", "Europe/Istanbul", "TR")),
     "SAW": TutuPlace("Istanbul", "Стамбул", Airport("SAW", "IST", "Europe/Istanbul", "TR")),
     "GDN": TutuPlace("Gdansk", "Гданьск", Airport("GDN", "GDN", "Europe/Warsaw", "PL")),
@@ -311,42 +319,79 @@ class TutuQuoteSource:
             direction = "up" if target_key > nearest else "down"
         self._scroll_date_picker(direction, guard_snapshot=snapshot)
 
+    @staticmethod
+    def _form_shows_date(snapshot: ScreenSnapshot, day: date) -> bool:
+        if (day.day, day.month) in extract_day_month(snapshot.texts):
+            return True
+        pattern = re.compile(
+            rf"(?<!\d)0?{day.day}\s*[./-]\s*0?{day.month}"
+            rf"(?:\s*[./-]\s*\d{{2,4}})?(?!\d)"
+        )
+        return any(pattern.search(text) for text in snapshot.texts)
+
     def _select_date(
         self, day: date, *, snapshot: ScreenSnapshot
     ) -> ScreenSnapshot:
-        self._session.tap_text(
-            "Когда", exact=True, timeout_s=_WAIT_S, snapshot=snapshot
-        )
-        self._session.wait_for(
-            "Даты поездки", timeout_s=_WAIT_S, settle_first=True
-        )
         month_title = f"{RUSSIAN_MONTHS[day.month]} {day.year}"
-        result = center_calendar_viewport(
-            self._session,
-            lambda snap: TutuCalendarSnapshot(snap).month_viewport_content(day),
-            nudge_missing=lambda snap: self._nudge_calendar_month(snap, day),
-            tolerance_px=28.0,
-            margin_px=10.0,
-            max_attempts=14,
-        )
-        snapshot = result.snapshot
-        day_det: Detection | None = TutuCalendarSnapshot(snapshot).locate_day(day)
-        if day_det is None:
-            raise TutuAutomationError(
-                f"day {day.day} is not visible in {month_title!r}"
+        form_snapshot = snapshot
+        last_form: ScreenSnapshot | None = None
+        for _ in range(3):
+            self._session.tap_text(
+                "Когда",
+                exact=True,
+                timeout_s=_WAIT_S,
+                snapshot=form_snapshot,
             )
-        self._session.tap_detection(day_det, snapshot)
-        select_snapshot = self._session.wait_for(
-            "Выбрать", timeout_s=_WAIT_S, settle_first=True
-        )
-        self._session.tap_text(
-            "Выбрать",
-            exact=True,
-            timeout_s=_WAIT_S,
-            snapshot=select_snapshot,
-        )
-        return self._session.wait_for(
-            "Найти", timeout_s=_WAIT_S, settle_first=True
+            self._session.wait_for(
+                "Даты поездки", timeout_s=_WAIT_S, settle_first=True
+            )
+            result = center_calendar_viewport(
+                self._session,
+                lambda snap: TutuCalendarSnapshot(snap).month_viewport_content(
+                    day
+                ),
+                nudge_missing=lambda snap: self._nudge_calendar_month(
+                    snap, day
+                ),
+                tolerance_px=28.0,
+                margin_px=10.0,
+                max_attempts=14,
+            )
+            snapshot = result.snapshot
+            day_det: Detection | None = TutuCalendarSnapshot(
+                snapshot
+            ).locate_day(day)
+            if day_det is None:
+                raise TutuAutomationError(
+                    f"day {day.day} is not visible in {month_title!r}"
+                )
+            self._session.tap_detection(day_det, snapshot, settle_s=0.5)
+            try:
+                self._session.wait_settled(
+                    timeout_s=1.5, poll_s=0.15, stable_reads=2
+                )
+            except ScreenTimeoutError:
+                pass
+            select_snapshot = self._session.wait_for(
+                "Выбрать", timeout_s=_WAIT_S, settle_first=True
+            )
+            self._session.tap_text(
+                "Выбрать",
+                exact=True,
+                timeout_s=_WAIT_S,
+                snapshot=select_snapshot,
+                settle_s=0.4,
+            )
+            last_form = self._session.wait_for(
+                "Найти", timeout_s=_WAIT_S, settle_first=True
+            )
+            if self._form_shows_date(last_form, day):
+                return last_form
+            form_snapshot = last_form
+        seen = sorted(extract_day_month(last_form.texts)) if last_form else []
+        raise TutuAutomationError(
+            f"Tutu form date did not become {day.isoformat()}; "
+            f"visible date tokens={seen}"
         )
 
     @staticmethod
@@ -424,43 +469,112 @@ class TutuQuoteSource:
             return ()
         return tuple(det.text for det in detections if det.text)
 
-    def _search_day(
+    def _settle_results(self) -> None:
+        settle = getattr(self._session, "wait_settled", None)
+        if callable(settle):
+            try:
+                settle(timeout_s=2.0, poll_s=0.15, stable_reads=2)
+            except ScreenTimeoutError:
+                pass
+
+    @staticmethod
+    def _top_direct_chip(snapshot: ScreenSnapshot) -> Detection | None:
+        height = snapshot.view.height
+        candidates = [
+            det
+            for det in snapshot.detections
+            if det.text
+            and det.text.strip().casefold() == "прямой"
+            and float(det.box[1]) < 0.22 * height
+        ]
+        if not candidates:
+            return None
+        return min(candidates, key=lambda det: float(det.box[1]))
+
+    @staticmethod
+    def _direct_filter_active(snapshot: ScreenSnapshot) -> bool:
+        chip = TutuQuoteSource._top_direct_chip(snapshot)
+        if chip is None:
+            return False
+        view = snapshot.view
+        area = view.area or (0, 0, view.width - 1, view.height - 1)
+        crop_w = max(1.0, float(area[2] - area[0] + 1))
+        chip_cx, chip_cy = chip.center
+        for det in snapshot.detections:
+            if not det.text or det.text.strip().casefold() not in (
+                "x",
+                "×",
+                "✕",
+            ):
+                continue
+            cx, cy = det.center
+            if (
+                abs(cy - chip_cy) <= 0.03 * view.height
+                and 0.0 < cx - chip_cx <= 0.18 * crop_w
+            ):
+                return True
+        return False
+
+    def _ensure_direct_filter(self, snapshot: ScreenSnapshot) -> ScreenSnapshot:
+        if self._direct_filter_active(snapshot):
+            return snapshot
+        chip = self._top_direct_chip(snapshot)
+        if chip is None:
+            raise TutuAutomationError("Tutu direct filter chip is not visible")
+        self._session.tap_detection(chip, snapshot, settle_s=1.0)
+        self._settle_results()
+        snapshot = self._session.snapshot()
+        if not self._direct_filter_active(snapshot):
+            self._settle_results()
+            time.sleep(0.6)
+            snapshot = self._session.snapshot()
+        if not self._direct_filter_active(snapshot):
+            raise TutuAutomationError("Tutu direct filter did not activate")
+        return snapshot
+
+    def _results_match_day(
         self,
+        snapshot: ScreenSnapshot,
+        *,
+        day: date,
+        origin_place: TutuPlace,
+        destination_place: TutuPlace,
+    ) -> bool:
+        if _results_snapshot_matches(
+            snapshot,
+            day=day,
+            origin_place=origin_place,
+            destination_place=destination_place,
+        ):
+            return True
+        return _results_snapshot_matches(
+            snapshot,
+            day=day,
+            origin_place=origin_place,
+            destination_place=destination_place,
+            extra_date_texts=self._results_date_strip_texts(),
+        )
+
+    def _wait_for_matching_results(
+        self,
+        snapshot: ScreenSnapshot,
+        *,
         query: LegQuery,
         day: date,
         origin_place: TutuPlace,
         destination_place: TutuPlace,
-        *,
-        form_snapshot: ScreenSnapshot,
-    ) -> QuoteBatch:
-        form_snapshot = self._select_date(day, snapshot=form_snapshot)
-        label = _search_label(form_snapshot)
-        if label is None:
-            raise TutuAutomationError("Tutu search button is not visible")
-        self._session.tap_text(
-            label, exact=True, timeout_s=_WAIT_S, snapshot=form_snapshot
-        )
-        snapshot = self._session.wait_for(
-            "Фильтры", timeout_s=_WAIT_S, settle_first=True
-        )
+    ) -> tuple[ScreenSnapshot, tuple[LegOffer, ...], bool, datetime]:
         offers: tuple[LegOffer, ...] = ()
+        matched = False
         retrieved_at = self._now()
         for attempt in range(4):
-            matches = _results_snapshot_matches(
+            matched = self._results_match_day(
                 snapshot,
                 day=day,
                 origin_place=origin_place,
                 destination_place=destination_place,
             )
-            if not matches:
-                matches = _results_snapshot_matches(
-                    snapshot,
-                    day=day,
-                    origin_place=origin_place,
-                    destination_place=destination_place,
-                    extra_date_texts=self._results_date_strip_texts(),
-                )
-            if matches:
+            if matched:
                 retrieved_at = self._now()
                 offers = parse_tutu_offers(
                     snapshot,
@@ -471,20 +585,148 @@ class TutuQuoteSource:
                     source=self.name,
                 )
                 if offers:
-                    break
+                    return snapshot, offers, True, retrieved_at
             if attempt == 3:
                 break
-            try:
-                self._session.wait_settled(
-                    timeout_s=2.0, poll_s=0.15, stable_reads=3
-                )
-            except ScreenTimeoutError:
-                pass
+            self._settle_results()
             time.sleep(1.0)
             snapshot = self._session.snapshot()
-        if not offers:
+        matched = self._results_match_day(
+            snapshot,
+            day=day,
+            origin_place=origin_place,
+            destination_place=destination_place,
+        )
+        return snapshot, (), matched, retrieved_at
+
+    def _collect_result_pages(
+        self,
+        snapshot: ScreenSnapshot,
+        initial_offers: tuple[LegOffer, ...],
+        *,
+        query: LegQuery,
+        day: date,
+        origin_place: TutuPlace,
+        destination_place: TutuPlace,
+    ) -> tuple[tuple[LegOffer, ...], int, bool]:
+        merged = list(initial_offers)
+        seen = {tutu_offer_key(offer) for offer in merged}
+        pages = 1
+        no_new_pages = 0
+        truncated = False
+        width = float(self._session.display_w)
+        height = float(self._session.display_h)
+        x = width * 0.12
+        primary = (x, height * 0.79, x, height * 0.25)
+        alternate = (
+            width * 0.20,
+            height * 0.72,
+            width * 0.20,
+            height * 0.30,
+        )
+        while pages < _MAX_RESULT_PAGES:
+            progress = swipe_with_progress(
+                self._session,
+                (primary, alternate),
+                duration_ms=500,
+                settle_s=0.5,
+                movement_threshold=0.6,
+                guard_snapshot=snapshot,
+            )
+            if not progress.moved:
+                break
+            snapshot = self._session.snapshot()
+            if not self._results_match_day(
+                snapshot,
+                day=day,
+                origin_place=origin_place,
+                destination_place=destination_place,
+            ):
+                break
+            page_offers = parse_tutu_offers(
+                snapshot,
+                query=query,
+                origin_airport=origin_place.fallback_airport,
+                destination_airport=destination_place.fallback_airport,
+                retrieved_at=self._now(),
+                source=self.name,
+            )
+            pages += 1
+            new_count = 0
+            for offer in page_offers:
+                key = tutu_offer_key(offer)
+                if key in seen:
+                    continue
+                seen.add(key)
+                merged.append(offer)
+                new_count += 1
+            if new_count == 0:
+                no_new_pages += 1
+                if no_new_pages >= 2:
+                    break
+            else:
+                no_new_pages = 0
+            if pages >= _MAX_RESULT_PAGES:
+                truncated = True
+                break
+        return merge_tutu_offers(merged), pages, truncated
+
+    def _search_day(
+        self,
+        query: LegQuery,
+        day: date,
+        origin_place: TutuPlace,
+        destination_place: TutuPlace,
+        *,
+        form_snapshot: ScreenSnapshot,
+    ) -> QuoteBatch:
+        offers: tuple[LegOffer, ...] = ()
+        snapshot: ScreenSnapshot | None = None
+        retrieved_at = self._now()
+        for reselect in range(2):
+            form_snapshot = self._select_date(day, snapshot=form_snapshot)
+            label = _search_label(form_snapshot)
+            if label is None:
+                raise TutuAutomationError("Tutu search button is not visible")
+            self._session.tap_text(
+                label, exact=True, timeout_s=_WAIT_S, snapshot=form_snapshot
+            )
+            snapshot = self._session.wait_for(
+                "Фильтры", timeout_s=_WAIT_S, settle_first=True
+            )
+            if query.direct_only:
+                snapshot = self._ensure_direct_filter(snapshot)
+            snapshot, offers, matched, retrieved_at = (
+                self._wait_for_matching_results(
+                    snapshot,
+                    query=query,
+                    day=day,
+                    origin_place=origin_place,
+                    destination_place=destination_place,
+                )
+            )
+            if matched and offers:
+                break
+            if matched and not offers:
+                raise TutuAutomationError(
+                    "no flight cards parsed from Tutu results"
+                )
+            if reselect == 0:
+                try:
+                    form_snapshot = self.return_to_search_form()
+                except Exception:  # noqa: BLE001 - let the outer failure report
+                    break
+        if not offers or snapshot is None:
             raise TutuAutomationError("no flight cards parsed from Tutu results")
-        exact_offers = filter_offers(offers, query)
+        all_offers, pages, truncated = self._collect_result_pages(
+            snapshot,
+            offers,
+            query=query,
+            day=day,
+            origin_place=origin_place,
+            destination_place=destination_place,
+        )
+        exact_offers = filter_offers(all_offers, query)
         return QuoteBatch(
             source=self.name,
             query=query,
@@ -493,8 +735,11 @@ class TutuQuoteSource:
                 requested_dates=(day,),
                 searched_dates=(day,),
                 notes=(
-                    "TutuQuoteSource MVP: single day per call; visible result cards only; "
-                    "exact constraints applied locally to parsed cards",
+                    "TutuQuoteSource MVP: single day per call; visible result cards "
+                    "after bounded scrolling; exact constraints applied locally to "
+                    "parsed cards",
+                    f"direct_filter={'active' if query.direct_only else 'not_requested'}; "
+                    f"pages_scanned={pages}; truncated={truncated}",
                 ),
                 filters_approximate=True,
             ),

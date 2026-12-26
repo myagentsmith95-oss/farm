@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date, datetime, time, timezone
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from farm.apps.tutu import (
     parse_tutu_offers,
     validate_tutu_scope_codes,
 )
+from farm.apps.tutu_results import merge_tutu_offers
 from farm.travel.model import Cabin, DateRange, LegQuery, TimeWindow
 from farm.travel.sources import QuoteSource
 from farm.vision.frames import FrameView
@@ -273,6 +275,7 @@ def test_tutu_scope_allows_only_russia_armenia_turkey_markets():
         ("EVN", "MOW"),
         ("MOW", "IST"),
         ("MOW", "AYT"),
+        ("MOW", "ESB"),
         ("LED", "AYT"),
         ("AYT", "LED"),
     ):
@@ -286,6 +289,8 @@ def test_tutu_scope_allows_only_russia_armenia_turkey_markets():
         with pytest.raises(TutuUnsupportedQuery, match="scope"):
             validate_tutu_scope_codes(origin, destination)
     assert TUTU_PLACES["EVN"].display_text == "Ереван"
+    assert TUTU_PLACES["ESB"].display_text == "Анкара"
+    assert TUTU_PLACES["ESB"].fallback_airport.city == "ESB"
     assert TUTU_PLACES["LED"].display_text == "Санкт-Петербург"
 
 
@@ -332,6 +337,11 @@ class FakeTutuSession:
         self.state = start_state
         self.place_typing = place_typing
         self.search_day = search_day
+        self.selected_day = None
+        self.form_date = "11 фев, чт"
+        self.direct_filter_active = False
+        self.display_w = 1080
+        self.display_h = 2220
         self.actions = []
         self.waits = []
 
@@ -346,6 +356,7 @@ class FakeTutuSession:
                 _det("Откуда", x=744, y=385, w=68, h=27),
                 _det("Куда", x=746, y=470, w=48, h=24),
                 _det("Когда", x=744, y=545, w=58, h=34),
+                _det(self.form_date, x=750, y=590, w=120, h=22),
                 _det("Найти авиабилеты", x=858, y=730, w=202, h=30),
             ]
         elif self.state in ("origin_picker", "destination_picker"):
@@ -364,7 +375,11 @@ class FakeTutuSession:
                 _det("Выбрать", x=1035, y=940, w=80, h=30),
             ]
         else:
-            dets = _results_dets()
+            dets = list(_results_dets())
+            dets.append(_det("Прямой", x=930, y=160, w=80, h=28))
+            dets.append(_det("С багажом", x=1050, y=160, w=100, h=24))
+            if self.direct_filter_active:
+                dets.append(_det("X", x=1020, y=160, w=24, h=24))
         view = self._view_for_state()
         return ScreenSnapshot(view=view, frame=FrameImage.from_view(view), detections=tuple(dets))
 
@@ -393,6 +408,8 @@ class FakeTutuSession:
         elif query == "Когда":
             self.state = "calendar"
         elif query == "Выбрать":
+            day = self.selected_day or int(self.search_day)
+            self.form_date = f"{day:02d} фев, чт"
             self.state = "form"
         elif query == "Найти авиабилеты":
             self.state = "results"
@@ -403,6 +420,27 @@ class FakeTutuSession:
 
     def tap_detection(self, detection, snapshot=None, **kwargs):
         self.actions.append(("tap_detection", detection.text))
+        if self.state == "calendar" and detection.text and detection.text.isdigit():
+            self.selected_day = int(detection.text)
+        if (
+            self.state == "results"
+            and detection.text == "Прямой"
+            and detection.box[1] < 240
+        ):
+            self.direct_filter_active = True
+
+    def capture_view(self):
+        return self._view_for_state()
+
+    def swipe_display(
+        self, x1, y1, x2, y2, *, duration_ms=300, settle_s=0.3, guard_snapshot=None
+    ):
+        del duration_ms, settle_s, guard_snapshot
+        self.actions.append(("swipe", (round(x1), round(y1), round(x2), round(y2))))
+
+    def wait_settled(self, **kwargs):
+        del kwargs
+        self.actions.append(("settled", None))
 
     def park_home(self, **kwargs):
         self.actions.append(("park_home", None))
@@ -436,6 +474,279 @@ def test_tutu_source_flows_form_date_and_results_through_quote_source():
     assert ("tap_detection", "11") in session.actions
     assert ("type_text", "Moscow") in session.actions
     assert ("type_text", "Antalya") in session.actions
+
+
+
+
+def _live_named_snapshot(name: str) -> ScreenSnapshot:
+    fixture = (
+        Path(__file__).parents[1]
+        / "vision"
+        / "fixtures"
+        / "live"
+        / name
+    )
+    raw = json.loads(fixture.with_suffix(".json").read_text(encoding="utf-8"))
+    detections = tuple(
+        Detection(
+            box=tuple(float(value) for value in item["box"]),
+            score=float(item["score"]),
+            text=item["text"],
+            label=item["text"],
+            engine=item["engine"],
+        )
+        for item in raw
+    )
+    view = FrameView(
+        jpeg=fixture.with_suffix(".jpg").read_bytes(),
+        width=1920,
+        height=1080,
+        area=(713, 0, 1206, 1079),
+        source="TEST",
+        captured_ns=123,
+    )
+    return ScreenSnapshot(
+        view=view,
+        frame=FrameImage.from_view(view),
+        detections=detections,
+    )
+
+
+def _parse_live_tutu(name: str):
+    return parse_tutu_offers(
+        _live_named_snapshot(name),
+        query=LegQuery(
+            "MOW",
+            "AYT",
+            DateRange(date(2027, 1, 12), date(2027, 1, 12)),
+            direct_only=True,
+        ),
+        origin_airport=TUTU_PLACES["MOW"].fallback_airport,
+        destination_airport=TUTU_PLACES["AYT"].fallback_airport,
+        retrieved_at=_NOW,
+    )
+
+
+def test_tutu_live_fixture_parses_direct_page_and_skips_clipped_card():
+    offers = _parse_live_tutu("tutu_mow_ayt_jan12_direct_page0")
+    assert len(offers) == 2
+    assert [offer.carrier for offer in offers] == ["Pobeda", "Aeroflot"]
+    assert [offer.origin.code for offer in offers] == ["VKO", "SVO"]
+    assert all(offer.stops == 0 and offer.destination.code == "AYT" for offer in offers)
+
+
+def test_tutu_live_scrolled_fixture_preserves_airline_airport_and_baggage():
+    offers = _parse_live_tutu("tutu_mow_ayt_jan12_scrolled_page2")
+    by_time = {offer.depart_local.strftime("%H:%M"): offer for offer in offers}
+    assert set(by_time) == {"09:00", "12:20"}
+    southwind = by_time["12:20"]
+    assert southwind.carrier == "Southwind Airlines"
+    assert southwind.origin.code == "SVO"
+    assert southwind.price.amount_minor == 1035000
+    assert southwind.baggage.checked_included is True
+
+
+def test_tutu_live_scrolled_fixture_skips_partial_top_card():
+    offers = _parse_live_tutu("tutu_mow_ayt_jan12_scrolled_page3")
+    assert len(offers) == 1
+    assert offers[0].carrier == "Pegasus Airlines"
+    assert offers[0].depart_local.strftime("%H:%M") == "04:10"
+    assert offers[0].origin.code == "VKO"
+
+
+def test_tutu_live_separate_ticket_fixture_preserves_risk_and_baggage():
+    offers = _parse_live_tutu("tutu_mow_ayt_jan12_scrolled_page9")
+    assert len(offers) == 1
+    offer = offers[0]
+    assert offer.origin.code == "DME"
+    assert offer.stops == 1
+    assert offer.fare_key == "tutu_separate_tickets"
+    assert offer.baggage.checked_included is True
+    assert offer.price.amount_minor == 1325800
+
+
+def test_tutu_parser_requires_explicit_multi_airport_origin_label():
+    dets = [
+        _det("Победа", x=760, y=325, w=100, h=34),
+        _det("10:00", x=734, y=375, w=68, h=30),
+        _det("12:00", x=1122, y=375, w=64, h=30),
+        _det("5 ч 0 м в пути", x=900, y=381, w=118, h=22),
+        _det("Прямой", x=926, y=430, w=68, h=22),
+        _det("Анталья", x=1116, y=430, w=68, h=22),
+        _det("5000P", x=736, y=549, w=102, h=32),
+        _det("Фильтры", x=790, y=160, w=118, h=28),
+    ]
+    query = LegQuery("MOW", "AYT", DateRange(date(2027, 1, 9), date(2027, 1, 9)))
+    assert parse_tutu_offers(
+        _snap(dets),
+        query=query,
+        origin_airport=TUTU_PLACES["MOW"].fallback_airport,
+        destination_airport=TUTU_PLACES["AYT"].fallback_airport,
+        retrieved_at=_NOW,
+    ) == ()
+    with_origin = dets + [_det("Шереметьево", x=734, y=430, w=114, h=22)]
+    offers = parse_tutu_offers(
+        _snap(with_origin),
+        query=query,
+        origin_airport=TUTU_PLACES["MOW"].fallback_airport,
+        destination_airport=TUTU_PLACES["AYT"].fallback_airport,
+        retrieved_at=_NOW,
+    )
+    assert len(offers) == 1
+    assert offers[0].origin.code == "SVO"
+
+
+def test_tutu_parser_prefers_specific_istanbul_airport_label():
+    dets = [
+        _det("Победа", x=760, y=325, w=100, h=34),
+        _det("10:00", x=734, y=375, w=68, h=30),
+        _det("12:00", x=1122, y=375, w=64, h=30),
+        _det("Внуково", x=734, y=430, w=72, h=22),
+        _det("Прямой", x=926, y=430, w=68, h=22),
+        _det("Стамбул-Сабиха", x=1110, y=430, w=130, h=22),
+        _det("5000P", x=736, y=549, w=102, h=32),
+    ]
+    offers = parse_tutu_offers(
+        _snap(dets),
+        query=LegQuery("MOW", "IST", DateRange(date(2027, 1, 9), date(2027, 1, 9))),
+        origin_airport=TUTU_PLACES["MOW"].fallback_airport,
+        destination_airport=TUTU_PLACES["IST"].fallback_airport,
+        retrieved_at=_NOW,
+    )
+    assert len(offers) == 1
+    assert offers[0].destination.code == "SAW"
+
+
+def test_tutu_merge_offers_prefers_known_carrier_and_dedupes():
+    first = _parse_live_tutu("tutu_mow_ayt_jan12_direct_page0")[0]
+    unknown = replace(first, carrier="Unknown")
+    merged = merge_tutu_offers([unknown, first, first])
+    assert len(merged) == 1
+    assert merged[0].carrier == "Pobeda"
+
+
+class _RetryDateSession(FakeTutuSession):
+    def __init__(self, *, succeed: bool = True) -> None:
+        super().__init__()
+        self.form_date = "10 фев, чт"
+        self.confirms = 0
+        self.succeed = succeed
+
+    def tap_text(self, query, **kwargs):
+        if query == "Выбрать":
+            self.actions.append(("tap_text", query))
+            self.confirms += 1
+            if self.succeed and self.confirms >= 2:
+                day = self.selected_day or int(self.search_day)
+                self.form_date = f"{day:02d} фев, чт"
+            self.state = "form"
+            return None
+        return super().tap_text(query, **kwargs)
+
+
+def test_tutu_date_selection_retries_when_form_date_does_not_change():
+    session = _RetryDateSession(succeed=True)
+    source = TutuQuoteSource(session, clock=lambda: _NOW)
+    form = source._select_date(date(2027, 2, 11), snapshot=session.snapshot())
+    assert session.confirms == 2
+    assert source._form_shows_date(form, date(2027, 2, 11))
+
+
+def test_tutu_date_selection_fails_closed_after_repeated_mismatch():
+    session = _RetryDateSession(succeed=False)
+    source = TutuQuoteSource(session, clock=lambda: _NOW)
+    with pytest.raises(TutuAutomationError, match="form date did not become"):
+        source._select_date(date(2027, 2, 11), snapshot=session.snapshot())
+    assert session.confirms == 3
+
+
+def test_tutu_source_activates_and_verifies_direct_filter():
+    session = FakeTutuSession()
+    source = TutuQuoteSource(session, clock=lambda: _NOW)
+    assert not source._direct_filter_active(session.snapshot())
+    query = LegQuery(
+        "MOW",
+        "AYT",
+        DateRange(date(2027, 2, 11), date(2027, 2, 11)),
+        direct_only=True,
+    )
+    batch = source.quotes(query)
+    assert session.direct_filter_active is True
+    assert ("tap_detection", "Прямой") in session.actions
+    assert source._direct_filter_active(session.snapshot())
+    assert batch.coverage.notes[1].startswith("direct_filter=active")
+
+
+def test_tutu_live_direct_filter_fixtures_show_inactive_and_active_states():
+    inactive = _live_named_snapshot("tutu_mow_ayt_jan12_direct_page0")
+    active = _live_named_snapshot("tutu_mow_ayt_jan12_direct_active")
+    assert not TutuQuoteSource._direct_filter_active(inactive)
+    assert TutuQuoteSource._direct_filter_active(active)
+
+
+class _PagedTutuSession(FakeTutuSession):
+    def __init__(self) -> None:
+        super().__init__()
+        self.page = 0
+        self._jpegs = []
+        import cv2
+        import numpy as np
+        for level in (20, 120, 220):
+            img = np.full((1080, 1920, 3), level, dtype=np.uint8)
+            ok, buf = cv2.imencode(".jpg", img)
+            assert ok
+            self._jpegs.append(buf.tobytes())
+
+    def _page_view(self):
+        return FrameView(
+            jpeg=self._jpegs[min(self.page, len(self._jpegs) - 1)],
+            width=1920,
+            height=1080,
+            area=(713, 0, 1206, 1079),
+            source="TEST",
+            captured_ns=self.page + 1,
+        )
+
+    def snapshot(self):
+        snap = self._snapshot()
+        if self.state != "results":
+            return snap
+        view = self._page_view()
+        return ScreenSnapshot(
+            view=view,
+            frame=FrameImage.from_view(view),
+            detections=snap.detections,
+        )
+
+    def capture_view(self):
+        if self.state != "results":
+            return self._view_for_state()
+        return self._page_view()
+
+    def swipe_display(
+        self, x1, y1, x2, y2, *, duration_ms=300, settle_s=0.3, guard_snapshot=None
+    ):
+        del duration_ms, settle_s, guard_snapshot
+        self.actions.append(("swipe", (round(x1), round(y1), round(x2), round(y2))))
+        self.page += 1
+
+
+def test_tutu_result_pagination_uses_safe_scroll_and_stops_on_no_new_pages():
+    session = _PagedTutuSession()
+    source = TutuQuoteSource(session, clock=lambda: _NOW)
+    query = LegQuery(
+        "MOW",
+        "AYT",
+        DateRange(date(2027, 2, 11), date(2027, 2, 11)),
+        direct_only=True,
+    )
+    batch = source.quotes(query)
+    assert len(batch.offers) == 1
+    swipes = [action[1] for action in session.actions if action[0] == "swipe"]
+    assert swipes
+    assert all(x == 130 for x, _y1, _x2, _y2 in swipes)
+    assert "pages_scanned=3" in batch.coverage.notes[1]
+    assert "truncated=False" in batch.coverage.notes[1]
 
 
 def test_tutu_source_applies_exact_local_constraints_after_parse():
