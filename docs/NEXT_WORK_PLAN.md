@@ -147,6 +147,22 @@ Files: `src/farm/apps/calendar_viewport.py`, `pegasus_flow.py`.
 - Record decisions in `docs/decision-memo.md` and update
   `docs/NEW_APP_ONBOARDING.md` if new failure classes appear.
 
+## Do not repeat (already validated / dead ends)
+
+- **Do NOT rerun Pegasus direct-only scans for `ESB→TLL` or `SAW→TLL` in January 2027 without a new reason.**
+  - Pegasus `ESB→TLL` Jan scan took **30m 04s** and confirmed **0 verified direct offers**: 14 `no_direct_offer`, 17 `no_flight`.
+  - Pegasus `SAW→TLL` direct check (Jan 13) took **3m 13s** and returned **0 direct offers**.
+  - Those routes may have connecting offers via Pegasus, but direct-only second legs are unavailable; do not spend another 30-minute scan unless connecting second legs are explicitly requested or the schedule changes.
+- **Ankara hub direct ranking is currently empty:** Tutu `MOW→ESB` has 30 verified direct dates (Jan 2 `no_direct_offer`), but Pegasus `ESB→TLL` has no direct offers. Do not rebuild expecting ESB direct itineraries.
+- **Istanbul hub is not same-airport usable yet:** Tutu `MOW→IST` direct offers arrive IST / `Стамбул-Новый`, while Pegasus Istanbul departs SAW. Do not pair them without collecting a verified `MOW→SAW` first leg or explicitly allowing airport-change risk.
+- **January 2027 first-leg backfill is already done:** Tutu `MOW→AYT` has 31/31 verified dates with 197 deduped latest-run direct offers; `MOW→ESB` has 30 verified + 1 no-direct. Do not rerun unless fresh prices are requested.
+- **Do not run two live seats in parallel:** both seats share the ESP32 serial/board path; concurrent verification caused `SerialException: write failed: [Errno 5] Input/output error` and wasted an entire run. Run live scans sequentially, one seat at a time.
+- Latest outputs already generated:
+  - `var/calendars/multihub_MOW_TLL_2027-01-01_2027-01-31.md/.csv`
+  - `var/calendars/multileg_MOW_AYT_TLL_2027-01-01_2027-01-31.md`
+  - `var/calendars/tutu_MOW_AYT_2027-01-01_2027-01-31.md/.csv`
+  - `var/calendars/tutu_MOW_ESB_2027-01-01_2027-01-31.md/.csv`
+
 ## Guardrails
 
 - Search-only: never log in, book, pay or tap CTA buttons.
