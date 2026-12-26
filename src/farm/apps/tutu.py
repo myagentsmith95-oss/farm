@@ -35,7 +35,7 @@ from farm.vision.recognition import Detection
 # AppSession guard list; a match fails closed before any input is injected.
 TUTU_FORBIDDEN_SCREENS: tuple[str, ...] = ("Выберите тариф", "Оформить билеты")
 _WAIT_S = 20.0
-_MAX_RESULT_PAGES = 8
+_MAX_RESULT_PAGES = 12
 
 
 class TutuError(RuntimeError):
@@ -342,25 +342,34 @@ class TutuQuoteSource:
                 timeout_s=_WAIT_S,
                 snapshot=form_snapshot,
             )
-            self._session.wait_for(
+            snapshot = self._session.wait_for(
                 "Даты поездки", timeout_s=_WAIT_S, settle_first=True
             )
-            result = center_calendar_viewport(
-                self._session,
-                lambda snap: TutuCalendarSnapshot(snap).month_viewport_content(
-                    day
-                ),
-                nudge_missing=lambda snap: self._nudge_calendar_month(
-                    snap, day
-                ),
-                tolerance_px=28.0,
-                margin_px=10.0,
-                max_attempts=14,
-            )
-            snapshot = result.snapshot
-            day_det: Detection | None = TutuCalendarSnapshot(
-                snapshot
-            ).locate_day(day)
+            calendar = TutuCalendarSnapshot(snapshot)
+            day_det: Detection | None = calendar.locate_day(day)
+            if day_det is not None:
+                content = calendar.month_viewport_content(day)
+                if content is None or not (
+                    content.viewport.safe_top
+                    < day_det.center[1]
+                    < content.viewport.safe_bottom
+                ):
+                    day_det = None
+            if day_det is None:
+                result = center_calendar_viewport(
+                    self._session,
+                    lambda snap: TutuCalendarSnapshot(
+                        snap
+                    ).month_viewport_content(day),
+                    nudge_missing=lambda snap: self._nudge_calendar_month(
+                        snap, day
+                    ),
+                    tolerance_px=28.0,
+                    margin_px=10.0,
+                    max_attempts=14,
+                )
+                snapshot = result.snapshot
+                day_det = TutuCalendarSnapshot(snapshot).locate_day(day)
             if day_det is None:
                 raise TutuAutomationError(
                     f"day {day.day} is not visible in {month_title!r}"
@@ -617,12 +626,14 @@ class TutuQuoteSource:
         width = float(self._session.display_w)
         height = float(self._session.display_h)
         x = width * 0.12
-        primary = (x, height * 0.79, x, height * 0.25)
+        # Move less than one card height so consecutive snapshots overlap and
+        # no card can be skipped between pages.
+        primary = (x, height * 0.68, x, height * 0.47)
         alternate = (
             width * 0.20,
-            height * 0.72,
+            height * 0.62,
             width * 0.20,
-            height * 0.30,
+            height * 0.41,
         )
         while pages < _MAX_RESULT_PAGES:
             progress = swipe_with_progress(

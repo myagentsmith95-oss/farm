@@ -747,6 +747,7 @@ def test_tutu_result_pagination_uses_safe_scroll_and_stops_on_no_new_pages():
     assert all(x == 130 for x, _y1, _x2, _y2 in swipes)
     assert "pages_scanned=3" in batch.coverage.notes[1]
     assert "truncated=False" in batch.coverage.notes[1]
+    assert all(0 < y1 - y2 < session.display_h * 0.25 for _x1, y1, _x2, y2 in swipes)
 
 
 def test_tutu_source_applies_exact_local_constraints_after_parse():
