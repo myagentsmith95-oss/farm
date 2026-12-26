@@ -2,8 +2,9 @@
 
 Status: Steps 1-4 implemented and live-verified on seat 1 (pure route planner,
 split phases, generic orchestrator + MOW→AYT→TLL playbook, ~38-40m fresh
-build vs ~63m baseline). Next: remaining P0/P1 speed batch + negative-route
-evidence matrix.
+build vs ~63m baseline). Next owner-ordered steps: persistent route
+availability/negative-evidence store with scope+expiry, then fresh February
+2027 MOW→AYT→TLL calendar build.
 Dates: 2026-12-26.
 Related: `docs/NEW_APP_ONBOARDING.md`, `docs/NEXT_WORK_PLAN.md`,
 `docs/decision-memo.md` (C211-C213), accepted PR docs
@@ -157,7 +158,8 @@ From accepted PR #176 + measured review, prioritized after correctness:
    - Added all-no-flight month guard in `source_calendar_verify`: a month with
      zero flight markers is downgraded to ambiguous instead of persisting
      all-no-flight evidence.
-   - Live benchmark + negative-route evidence matrix still pending.
+   - Live benchmark completed and verified (see step 4); persistent
+     negative-route store remains the next database/graph step.
 4. **Benchmark seat 1 again — DONE**
    - fresh orchestrated seat-1 Jan 2027 run on separate benchmark DB
      `var/benchmarks/jan2027_seat1_orchestrated_20261226T163224Z`:
@@ -176,6 +178,42 @@ From accepted PR #176 + measured review, prioritized after correctness:
      snapshot reuse, settle crop, tiny OCR benchmark
 6. **Tiny OCR host benchmark + adoption if parser equality holds**
 7. **Measure again; then consider synchronous pipeline/state-key work from PR #175**
+
+## Owner-ordered next steps (26 Dec)
+
+### A. Route availability / negative-evidence store with scope + expiry
+
+Make route graph knowledge persistent and queryable instead of living only in
+Markdown notes or `builtin_adapters()`:
+
+- Add append-only DB records for route availability/negative evidence:
+  source, origin, destination, direct_only mode, status
+  (`available` / `no_service` / `no_direct_offer`), observed_at, scope
+  (month/date range), expires_at/TTL, evidence receipt/run reference.
+- Planner/orchestrator reads fresh in-scope evidence and skips proven dead
+  ends; stale, expired, out-of-scope or mode-mismatched evidence falls back to
+  normal probes.
+- Seed known verified dead ends with scope/expiry:
+  - Pegasus direct `ESB→TLL` none in Jan 2027 (14 `no_direct_offer`,
+    17 `no_flight`, ~30m scan)
+  - Pegasus direct `SAW→TLL` none on Jan 13 probe
+  - `MOW→IST` Tutu arrives IST, Pegasus Istanbul departs SAW (airport mismatch)
+- Keep observed ad-hoc calendars and negative evidence separate; record
+  provenance and never silently reuse stale negative facts.
+
+### B. Build February 2027 MOW→AYT→TLL calendar
+
+- Run the generic orchestrator on seat 1 against a fresh isolated benchmark DB
+  for `2027-02-01..2027-02-28` using
+  `docs/playbooks/mow_ayt_tll.yaml`.
+- Expected Pegasus AYT→TLL flight dates: `3,6,10,13,17,20,24,27` (verify with
+  fresh calendar-only scan); expected 16 Tutu candidate dates `D ∪ D−1`.
+- Search Tutu only candidate dates (Q4 pagination fix now active), search
+  Pegasus only flight dates, rank with same-airport/2h–24h rules and fixed
+  `1 EUR = 90 RUB`.
+- Verify Home before/after, compare against cheap February observations
+  already present in production DB, and export February calendar/ranking
+  Markdown+CSV plus manifest.
 
 ## Knowledge capture
 
