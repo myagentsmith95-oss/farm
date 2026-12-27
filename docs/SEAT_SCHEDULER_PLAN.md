@@ -1,6 +1,8 @@
 # N-Seat Isolation + Scheduler Plan
 
 Status: Step 1 implemented and validated on both current seats (no Docker).
+See `docs/TWO_SEAT_RUN_CHECKLIST.md` for the reproduce/avoid checklist before
+the next live run.
 
 ## What existed before Step 1
 
